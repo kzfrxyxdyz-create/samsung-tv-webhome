@@ -1066,7 +1066,7 @@
             return cards;
         }
 
-        Api.searchAllSources(appState.sources, kw, 8, function (partial, done, total) {
+        Api.searchAllSources(appState.sources, kw, 10, function (partial, done, total) {
             var cards = renderAggregatedCards(partial);
             $('search-status').textContent = '已搜尋 ' + done + '/' + total + ' 條線路，合併為 ' + cards.length + ' 部作品（共 ' + partial.length + ' 條片源）…';
         }).then(function (all) {
@@ -1307,18 +1307,19 @@
                 // Strictly Quality-First + 0-Ad + Overseas-CDN-First!
                 return getSourceScore(b.source_id) - getSourceScore(a.source_id);
             });
-            // Merge without losing current item if already loaded
-            var seen = {};
+            // Merge without losing current item, keeping 1 best entry per source_id (no duplicate station pills!)
+            var seenSource = {};
             var merged = [];
-            (filtered || []).concat(appState.detailAlternates || []).forEach(function (alt) {
-                var k = alt.source_id + ':' + alt.vod_id;
-                if (!seen[k]) {
-                    seen[k] = true;
+            (filtered || []).concat(appState.detailAlternates || []).sort(function (a, b) {
+                var sd = getSourceScore(b.source_id) - getSourceScore(a.source_id);
+                if (sd !== 0) return sd;
+                return ((b.episodes && b.episodes.length) || 0) - ((a.episodes && a.episodes.length) || 0);
+            }).forEach(function (alt) {
+                var sKey = alt.source_id || (alt.source_id + ':' + alt.vod_id);
+                if (!seenSource[sKey]) {
+                    seenSource[sKey] = true;
                     merged.push(alt);
                 }
-            });
-            merged.sort(function (a, b) {
-                return getSourceScore(b.source_id) - getSourceScore(a.source_id);
             });
             appState.detailAlternates = merged;
             renderDetailSourceSwitcher();

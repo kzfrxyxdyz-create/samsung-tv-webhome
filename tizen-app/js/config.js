@@ -2,7 +2,7 @@
 (function (window) {
     'use strict';
 
-    var CACHE_VERSION = 7;
+    var CACHE_VERSION = 8;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';

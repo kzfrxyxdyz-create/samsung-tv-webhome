@@ -277,8 +277,22 @@
             cands.sort(function (a, b) {
                 var diff = getScore(b.source_id || b) - getScore(a.source_id || a);
                 if (diff !== 0) return diff;
+                var epDiff = ((b.episodes && b.episodes.length) || 0) - ((a.episodes && a.episodes.length) || 0);
+                if (epDiff !== 0) return epDiff;
                 return metadataRichness(b) - metadataRichness(a);
             });
+
+            // Deduplicate multiple vod_id entries from the exact same station (keep richest / most complete episodes per source_id)
+            var dedupedBySource = [];
+            var pickedSourceMap = {};
+            for (var ds = 0; ds < cands.length; ds++) {
+                var sKey = cands[ds].source_id || ('idx_' + ds);
+                if (!pickedSourceMap[sKey]) {
+                    pickedSourceMap[sKey] = true;
+                    dedupedBySource.push(cands[ds]);
+                }
+            }
+            cands = dedupedBySource;
 
             var master = cloneShallow(cands[0]);
             // Enrich missing poster / blurb / score / year from healthy siblings

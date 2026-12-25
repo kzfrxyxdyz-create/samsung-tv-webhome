@@ -275,7 +275,17 @@
      * - Only runs a second fallback pass with raw keyword if primary returns 0 hits!
      */
     function searchAllSources(sources, keyword, maxSources, onProgress) {
-        var targets = (sources || []).slice(0, maxSources || 8);
+        // Prioritize real .ts-verified & ad-free sources first when slicing target pool
+        var ordered = (sources || []).slice().sort(function (a, b) {
+            var aAds = a && a.has_ads ? 1 : 0;
+            var bAds = b && b.has_ads ? 1 : 0;
+            if (aAds !== bAds) return aAds - bAds;
+            var aTs = a && a.ts_ok ? 0 : 1;
+            var bTs = b && b.ts_ok ? 0 : 1;
+            if (aTs !== bTs) return aTs - bTs;
+            return ((b && b.quality_score) || 0) - ((a && a.quality_score) || 0);
+        });
+        var targets = ordered.slice(0, maxSources || 10);
         var plan = (window.WHTVZhConv && typeof window.WHTVZhConv.buildSearchPlan === 'function')
             ? window.WHTVZhConv.buildSearchPlan(keyword)
             : { primary: String(keyword || '').trim(), fallback: null, converted: false };
