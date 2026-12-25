@@ -893,11 +893,15 @@
         var wrap = $('detail-episodes');
         wrap.innerHTML = '';
         $('detail-ep-label').textContent = '選集（共 ' + appState.detailEpisodes.length + ' 集）';
+        var hist = appState.detailItem ? Config.findHistoryForTitle(appState.detailItem.title, appState.detailItem.source_id) : null;
         appState.detailEpisodes.forEach(function (ep, idx) {
             var btn = document.createElement('button');
             btn.className = 'ep-btn focusable' + (idx === activeIdx ? ' active' : '');
             btn.textContent = ep.name;
-            btn.onclick = function () { startPlayback(idx, 0); };
+            btn.onclick = function () {
+                var resumePos = (hist && hist.episodeIndex === idx && hist.positionSec > 10) ? hist.positionSec : 0;
+                startPlayback(idx, resumePos);
+            };
             wrap.appendChild(btn);
         });
     }
@@ -1005,6 +1009,8 @@
     function closeDetail() {
         clearTimeout(appState.detailSearchTimer);
         $('detail-modal').style.display = 'none';
+        if (appState.activeView === 'home') renderHome();
+        if (appState.activeView === 'history') renderHistory();
         if (appState.prevFocusBeforeDetail) {
             Nav.setFocus(appState.prevFocusBeforeDetail);
         } else {
@@ -1078,6 +1084,31 @@
         }
     }
 
+    function persistCurrentPlaybackProgress(posSecOverride, durSecOverride) {
+        var detail = appState.detailItem;
+        var ep = appState.detailEpisodes[appState.playerEpIndex];
+        if (!detail || !ep) return;
+        var st = Player.getState();
+        var rawPosMs = (posSecOverride !== undefined && posSecOverride !== null)
+            ? posSecOverride * 1000
+            : (st.lastKnownMs || st.currentMs || 0);
+        var posSec = Math.max(0, Math.floor(rawPosMs / 1000));
+        var durSec = (durSecOverride !== undefined && durSecOverride !== null)
+            ? Math.max(0, Math.floor(durSecOverride))
+            : Math.max(0, Math.floor((st.durationMs || 0) / 1000));
+        Config.saveHistoryItem({
+            title: detail.title,
+            pic: detail.pic,
+            sourceId: detail.source_id,
+            sourceName: detail.source_name,
+            vodId: detail.vod_id,
+            episodeIndex: appState.playerEpIndex,
+            episodeName: ep.name,
+            positionSec: posSec,
+            durationSec: durSec
+        });
+    }
+
     function startPlayback(epIdx, resumeSec) {
         var ep = appState.detailEpisodes[epIdx];
         var detail = appState.detailItem;
@@ -1087,33 +1118,28 @@
         appState.playerEpIndex = epIdx;
         appState.lastSavedSec = -1;
 
+        var startPos = Math.max(0, Math.floor(resumeSec || 0));
+
         $('player-view').style.display = 'block';
         $('player-error').style.display = 'none';
         $('player-scrub-hud').style.display = 'none';
         $('player-spinner').style.display = 'flex';
-        $('player-spinner-text').textContent = '正在連線 ' + (detail.source_name || '') + '…';
+        $('player-spinner-text').textContent = startPos > 5
+            ? ('正在從 ' + Player.formatTime(startPos * 1000) + ' 續播…')
+            : ('正在連線 ' + (detail.source_name || '') + '…');
         $('osd-title').textContent = detail.title;
         $('osd-subtitle').textContent = (detail.source_name || '') + ' · ' + ep.name;
         $('ctrl-toggle').textContent = '⏸ 暫停';
-        updateProgressBarUI(0, 0);
+        updateProgressBarUI(startPos * 1000, 0);
 
         // Start in direct-control mode: Left/Right immediately scrubs, Enter immediately pauses!
         setToolbarMode(false);
         showOsd(true);
 
-        Config.saveHistoryItem({
-            title: detail.title,
-            pic: detail.pic,
-            sourceId: detail.source_id,
-            sourceName: detail.source_name,
-            vodId: detail.vod_id,
-            episodeIndex: epIdx,
-            episodeName: ep.name,
-            positionSec: resumeSec || 0,
-            durationSec: 0
-        });
+        // Save immediately (preserving resumeSec > 0 if resuming!)
+        persistCurrentPlaybackProgress(startPos, 0);
 
-        Player.play(ep.url, resumeSec || 0, {
+        Player.play(ep.url, startPos, {
             onBufferingStart: function () {
                 $('player-spinner').style.display = 'flex';
                 $('player-spinner-text').textContent = '緩衝中…';
@@ -1123,6 +1149,13 @@
             },
             onBufferingComplete: function () {
                 $('player-spinner').style.display = 'none';
+            },
+            onResumed: function (targetMs, durMs) {
+                updateProgressBarUI(targetMs, durMs);
+                flashCenterHud('已自動續播', Player.formatTime(targetMs), 1300);
+            },
+            onBeforeUnloadSave: function (curMs, durMs) {
+                persistCurrentPlaybackProgress(Math.floor((curMs || 0) / 1000), Math.floor((durMs || 0) / 1000));
             },
             onStateChange: function (isPlaying) {
                 $('ctrl-toggle').textContent = isPlaying ? '⏸ 暫停' : '▶ 播放';
@@ -1145,6 +1178,7 @@
             },
             onScrubCommit: function (targetMs, durMs) {
                 updateProgressBarUI(targetMs, durMs);
+                persistCurrentPlaybackProgress(Math.floor(targetMs / 1000), Math.floor((durMs || 0) / 1000));
                 flashCenterHud('⏭ 跳轉中…', Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs), 1200);
                 showOsd(true);
             },
@@ -1152,19 +1186,9 @@
                 updateProgressBarUI(curMs, durMs);
 
                 var sec = Math.floor(curMs / 1000);
-                if (sec > 5 && Math.abs(sec - appState.lastSavedSec) >= 5) {
+                if (sec > 3 && Math.abs(sec - appState.lastSavedSec) >= 5) {
                     appState.lastSavedSec = sec;
-                    Config.saveHistoryItem({
-                        title: detail.title,
-                        pic: detail.pic,
-                        sourceId: detail.source_id,
-                        sourceName: detail.source_name,
-                        vodId: detail.vod_id,
-                        episodeIndex: epIdx,
-                        episodeName: ep.name,
-                        positionSec: sec,
-                        durationSec: Math.floor(durMs / 1000)
-                    });
+                    persistCurrentPlaybackProgress(sec, Math.floor((durMs || 0) / 1000));
                 }
             },
             onEnded: function () {
@@ -1211,6 +1235,8 @@
     }
 
     function closePlayer() {
+        // Save the EXACT latest playback second BEFORE stopping AVPlay!
+        persistCurrentPlaybackProgress();
         clearTimeout(appState.osdTimer);
         clearTimeout(appState.scrubHudTimer);
         setToolbarMode(false);
@@ -1221,6 +1247,8 @@
         if (appState.detailItem) {
             renderDetailUI(appState.detailItem, false);
         }
+        if (appState.activeView === 'home') renderHome();
+        if (appState.activeView === 'history') renderHistory();
         if (appState.prevFocusBeforePlayer) {
             Nav.setFocus(appState.prevFocusBeforePlayer);
         } else {

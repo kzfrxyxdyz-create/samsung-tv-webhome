@@ -12,7 +12,9 @@
         mode: 'none', // 'avplay' | 'html5'
         isPlaying: false,
         currentMs: 0,
+        lastKnownMs: 0,
         durationMs: 0,
+        pendingResumeMs: 0,
         url: '',
         callbacks: {},
         watchdog: null,
@@ -55,6 +57,24 @@
         }, 15000);
     }
 
+    function applyPendingResume() {
+        if (state.pendingResumeMs <= 5000) return;
+        var target = state.pendingResumeMs;
+        if (state.durationMs > 0 && target >= state.durationMs - 10000) {
+            state.pendingResumeMs = 0;
+            return;
+        }
+        state.pendingResumeMs = 0;
+        // Wait a tiny beat inside PLAYING state so Tizen HLS AVPlay honors seekTo reliably
+        setTimeout(function () {
+            if (!state.isPlaying) return;
+            seekTo(target);
+            if (state.callbacks.onResumed) {
+                state.callbacks.onResumed(target, state.durationMs);
+            }
+        }, 120);
+    }
+
     function bindHtml5Events(videoEl) {
         if (state.html5Bound || !videoEl) return;
         state.html5Bound = true;
@@ -67,6 +87,7 @@
             state.isPlaying = true;
             if (state.callbacks.onBufferingComplete) state.callbacks.onBufferingComplete();
             if (state.callbacks.onStateChange) state.callbacks.onStateChange(true);
+            applyPendingResume();
         });
         videoEl.addEventListener('pause', function () {
             state.isPlaying = false;
@@ -75,6 +96,7 @@
         videoEl.addEventListener('timeupdate', function () {
             if (state.scrubbing || Date.now() < state.ignoreTimeUntil) return;
             state.currentMs = Math.floor((videoEl.currentTime || 0) * 1000);
+            state.lastKnownMs = state.currentMs;
             state.durationMs = isFinite(videoEl.duration) ? Math.floor(videoEl.duration * 1000) : 0;
             if (state.callbacks.onTimeUpdate) state.callbacks.onTimeUpdate(state.currentMs, state.durationMs);
         });
@@ -94,9 +116,11 @@
         stop();
         state.url = url;
         state.callbacks = callbacks || {};
-        state.currentMs = 0;
+        state.currentMs = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec * 1000) : 0;
+        state.lastKnownMs = state.currentMs;
         state.durationMs = 0;
-        state.ignoreTimeUntil = 0;
+        state.pendingResumeMs = state.currentMs;
+        state.ignoreTimeUntil = state.pendingResumeMs > 0 ? (Date.now() + 2500) : 0;
 
         var avObj = document.getElementById('av-player');
         var videoEl = document.getElementById('html5-player');
@@ -138,15 +162,23 @@
                     onbufferingcomplete: function () {
                         clearWatchdog();
                         if (state.callbacks.onBufferingComplete) state.callbacks.onBufferingComplete();
+                        if (state.isPlaying) {
+                            applyPendingResume();
+                        }
                     },
                     oncurrentplaytime: function (currentTimeMs) {
                         clearWatchdog();
-                        if (state.scrubbing || Date.now() < state.ignoreTimeUntil) return;
-                        state.currentMs = currentTimeMs || 0;
                         try {
                             var d = avplay.getDuration();
                             if (d && d > 0) state.durationMs = d;
                         } catch (e) {}
+                        if (state.pendingResumeMs > 5000) {
+                            applyPendingResume();
+                            return;
+                        }
+                        if (state.scrubbing || Date.now() < state.ignoreTimeUntil) return;
+                        state.currentMs = currentTimeMs || 0;
+                        state.lastKnownMs = state.currentMs;
                         if (state.callbacks.onTimeUpdate) {
                             state.callbacks.onTimeUpdate(state.currentMs, state.durationMs);
                         }
@@ -170,15 +202,16 @@
                 avplay.prepareAsync(function () {
                     clearWatchdog();
                     try { state.durationMs = avplay.getDuration() || 0; } catch (e) {}
-                    if (resumeSec && resumeSec > 5 && (!state.durationMs || resumeSec * 1000 < state.durationMs - 10000)) {
-                        try { avplay.seekTo(Math.floor(resumeSec * 1000)); } catch (e) {}
-                        state.currentMs = Math.floor(resumeSec * 1000);
-                    }
                     try {
+                        // Start playback FIRST on Tizen HLS; applyPendingResume seeks once PLAYING!
                         avplay.play();
                         state.isPlaying = true;
                         if (state.callbacks.onBufferingComplete) state.callbacks.onBufferingComplete();
                         if (state.callbacks.onStateChange) state.callbacks.onStateChange(true);
+                        if (state.pendingResumeMs > 5000) {
+                            // Backup trigger in case onbufferingcomplete already fired
+                            setTimeout(applyPendingResume, 450);
+                        }
                     } catch (e) {
                         if (state.callbacks.onError) state.callbacks.onError('啟動播放失敗：' + e.message);
                     }
@@ -255,6 +288,7 @@
             target = Math.min(target, Math.max(0, state.durationMs - 2000));
         }
         state.currentMs = target;
+        state.lastKnownMs = target;
         state.ignoreTimeUntil = Date.now() + 1400;
 
         if (state.mode === 'avplay' && hasAVPlay()) {
@@ -316,6 +350,7 @@
         }
         state.scrubTargetMs = nextMs;
         state.currentMs = nextMs;
+        state.lastKnownMs = nextMs;
 
         var deltaSec = Math.round((state.scrubTargetMs - state.scrubBaseMs) / 1000);
         if (state.callbacks.onScrubUpdate) {
@@ -354,6 +389,7 @@
     function stop() {
         clearWatchdog();
         clearScrub();
+        state.pendingResumeMs = 0;
         state.isPlaying = false;
         if (hasAVPlay()) {
             try { window.webapis.avplay.stop(); } catch (e) {}
@@ -378,11 +414,24 @@
     // Always release AVPlay RAM buffer immediately when user leaves app or switches away
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
+            if (state.callbacks.onBeforeUnloadSave) {
+                try { state.callbacks.onBeforeUnloadSave(state.lastKnownMs || state.currentMs, state.durationMs); } catch (e) {}
+            }
             stop();
         }
     });
-    window.addEventListener('pagehide', stop);
-    window.addEventListener('beforeunload', stop);
+    window.addEventListener('pagehide', function () {
+        if (state.callbacks.onBeforeUnloadSave) {
+            try { state.callbacks.onBeforeUnloadSave(state.lastKnownMs || state.currentMs, state.durationMs); } catch (e) {}
+        }
+        stop();
+    });
+    window.addEventListener('beforeunload', function () {
+        if (state.callbacks.onBeforeUnloadSave) {
+            try { state.callbacks.onBeforeUnloadSave(state.lastKnownMs || state.currentMs, state.durationMs); } catch (e) {}
+        }
+        stop();
+    });
 
     window.WHTVPlayer = {
         play: play,

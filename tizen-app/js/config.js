@@ -81,15 +81,39 @@
         }
     }
 
+    function normalizeTitleKey(title) {
+        return String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function dedupeHistory(list) {
+        if (!Array.isArray(list)) return [];
+        var seen = {};
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+            var item = list[i];
+            if (!item || !item.title) continue;
+            var key = normalizeTitleKey(item.title);
+            if (!key || seen[key]) continue;
+            seen[key] = true;
+            out.push(item);
+        }
+        return out;
+    }
+
     function getHistory() {
-        var list = safeGet(KEYS.HISTORY, []);
-        return Array.isArray(list) ? list : [];
+        var raw = safeGet(KEYS.HISTORY, []);
+        var deduped = dedupeHistory(raw);
+        if (Array.isArray(raw) && deduped.length !== raw.length) {
+            safeSet(KEYS.HISTORY, deduped);
+        }
+        return deduped;
     }
 
     function saveHistoryItem(entry) {
         if (!entry || !entry.title) return;
+        var key = normalizeTitleKey(entry.title);
         var list = getHistory().filter(function (x) {
-            return !(x.title === entry.title && x.sourceId === entry.sourceId);
+            return normalizeTitleKey(x.title) !== key;
         });
         entry.updatedAt = Date.now();
         list.unshift(entry);
@@ -100,13 +124,17 @@
     }
 
     function findHistoryForTitle(title, sourceId) {
+        var key = normalizeTitleKey(title);
+        if (!key) return null;
         var list = getHistory();
+        var fallback = null;
         for (var i = 0; i < list.length; i++) {
-            if (list[i].title === title && (!sourceId || list[i].sourceId === sourceId)) {
-                return list[i];
+            if (normalizeTitleKey(list[i].title) === key) {
+                if (!sourceId || list[i].sourceId === sourceId) return list[i];
+                if (!fallback) fallback = list[i];
             }
         }
-        return null;
+        return fallback;
     }
 
     function clearHistory() {
