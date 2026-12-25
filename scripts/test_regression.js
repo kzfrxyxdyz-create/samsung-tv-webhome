@@ -757,13 +757,23 @@ runTest('v3.1 Preflight: 1.5s preflightM3u8 catches HTTP 404, soft-404 HTML, dea
             if (self.onreadystatechange) self.onreadystatechange();
             return;
         }
-        // Healthy media playlist
-        self.readyState = 4;
+        // Healthy streaming media playlist >= 128B (triggers readyState 3 early-exit + synchronous xhr.abort() re-entrancy!)
+        self.readyState = 3;
         self.status = 200;
-        self.responseText = '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nseg0.ts\n';
+        self.responseText = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:4.0,\nhttps://cdn.test.com/20261225/segment_00001.ts\n#EXTINF:4.0,\nhttps://cdn.test.com/20261225/segment_00002.ts\n';
         if (self.onreadystatechange) self.onreadystatechange();
+        if (!self._aborted) {
+            self.readyState = 4;
+            if (self.onreadystatechange) self.onreadystatechange();
+        }
     };
-    PreflightMockXHR.prototype.abort = function () {};
+    // Faithfully replicate Chromium WHATWG XHR spec: xhr.abort() synchronously sets readyState=4, status=0 and fires onreadystatechange!
+    PreflightMockXHR.prototype.abort = function () {
+        this._aborted = true;
+        this.readyState = 4;
+        this.status = 0;
+        if (this.onreadystatechange) this.onreadystatechange();
+    };
 
     var pfWin = { WHTVZhConv: ZhConv, WHTVM3u8Cleaner: M3u8Cleaner };
     vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'api.js'), 'utf8'), {

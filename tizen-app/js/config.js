@@ -2,7 +2,7 @@
 (function (window) {
     'use strict';
 
-    var CACHE_VERSION = 9;
+    var CACHE_VERSION = 10;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
@@ -42,13 +42,14 @@
         }
     }
 
-    // Purge old v1 Douban cache automatically on first v2 launch
+    // Purge old cache & reset poisoned SpeedGuard stats automatically on version upgrade
     (function migrateCache() {
         var ver = safeGet(KEYS.CACHE_VER, 0);
         if (ver < CACHE_VERSION) {
             try {
                 window.localStorage.removeItem(KEYS.HOME_CACHE);
                 window.localStorage.removeItem(KEYS.SOURCES_CACHE);
+                window.localStorage.removeItem(KEYS.SPEEDGUARD);
             } catch (e) {}
             safeSet(KEYS.CACHE_VER, CACHE_VERSION);
         }

@@ -54,9 +54,9 @@
         clearWatchdog();
         state.watchdog = setTimeout(function () {
             if (state.callbacks.onError) {
-                state.callbacks.onError('連線逾時（18秒）');
+                state.callbacks.onError('連線逾時（9秒）');
             }
-        }, 18000);
+        }, 9000);
     }
 
     function detectVideoResolution() {

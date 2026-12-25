@@ -755,6 +755,12 @@
             var latPen = Math.floor((s.latency_ms || 0) / 40);
             base = qPts + ovPts + tsPts - latPen;
         }
+        if (s.standard_port === false) {
+            base -= 450;
+        }
+        if (s.strict_ssl_ok === false) {
+            base -= 600;
+        }
         if (s.has_ads || s.id === 'uku') {
             base -= 1000;
         }
@@ -1564,9 +1570,11 @@
         $('player-scrub-hud').style.display = 'none';
         $('player-spinner').style.display = 'flex';
 
-        // Step A: Silent 1-time quick retry on current line to survive momentary hiccups
-        // (Skipped when 1.5s preflight already proved this episode URL is 404/dead!)
-        if (!preflightFastFail && fs.sameSourceRetries < 1) {
+        // Step A: Silent 1-time quick retry on current line ONLY for mid-stream hiccups (when stream had already been playing)
+        // or when no alternate sources exist; skip redundant same-source retry if initial connection failed!
+        var hasAltCandidate = !!pickNextUntriedAlternate(curKey) || (!fs.searchAttempted && fs.totalSwitches < 5);
+        var allowSameRetry = !preflightFastFail && (fs.healthySinceMs > 0 || !hasAltCandidate);
+        if (allowSameRetry && fs.sameSourceRetries < 1) {
             fs.sameSourceRetries++;
             $('player-spinner-text').textContent = '網路稍微波動，正在自動重新連線…';
             appState.failoverTimer = setTimeout(function () {
@@ -1814,7 +1822,8 @@
                 var curKey = detail.source_id + ':' + detail.vod_id;
                 var hasAnotherCandidate = !!pickNextUntriedAlternate(curKey) ||
                     (!appState.failoverState.searchAttempted && appState.failoverState.totalSwitches < 5);
-                if (pfRes.definiteDead || (hasAnotherCandidate && (pfRes.timedOut || (pfRes.networkError && Player.hasAVPlay())))) {
+                // Only fast-failover in preflight on confirmed HTTP 4xx/5xx/non-M3U8 OR 1.5s timeout; never block AVPlay on XHR status=0 quirks!
+                if (pfRes.definiteDead || (hasAnotherCandidate && pfRes.timedOut)) {
                     handleAutoPlaybackRecovery(epIdx, true);
                     return;
                 }

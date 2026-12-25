@@ -89,6 +89,7 @@ def make_ssl_ctx() -> ssl.SSLContext:
 
 
 SSL_CTX = make_ssl_ctx()
+STRICT_SSL_CTX = ssl.create_default_context()
 
 
 def http_get_text(
@@ -292,6 +293,8 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
         "measured_mbps": 0.0,
         "ad_splices": 0,
         "ad_clean": False,
+        "strict_ssl_ok": True,
+        "standard_port": True,
         "quality_tier": 0,      # 1080, 720, or 0 (single-variant unlabeled)
         "quality_label": "HD",
         "bitrate_kbps": 0,
@@ -301,14 +304,25 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
     if not url:
         return info
     try:
-        host = urllib.parse.urlparse(url).hostname or ""
+        parsed_m3u8 = urllib.parse.urlparse(url)
+        if parsed_m3u8.port not in (None, 80, 443):
+            info["standard_port"] = False
+        host = parsed_m3u8.hostname or ""
         info["cdn_host"] = host
         if host:
             try:
                 info["cdn_ip"] = socket.gethostbyname(host)
             except Exception:
                 pass
-        status, body = http_get_text(url, timeout=timeout, max_bytes=524_288)
+        # Check strict CA SSL first (matching Samsung Tizen 9.0 AVPlay GStreamer ssl-strict)
+        try:
+            req_m = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req_m, timeout=timeout, context=STRICT_SSL_CTX) as resp_m:
+                status = resp_m.status
+                body = resp_m.read(524_288).decode("utf-8", errors="ignore")
+        except ssl.SSLError:
+            info["strict_ssl_ok"] = False
+            status, body = http_get_text(url, timeout=timeout, max_bytes=524_288)
         if status != 200 or "#EXTM3U" not in body.upper():
             return info
         info["m3u8_ok"] = True
@@ -361,9 +375,29 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
         info["ad_splices"] = ad_splices
         info["ad_clean"] = (ad_splices == 0)
 
-        if target_seg:
+        # Verify AES-128 #EXT-X-KEY URI if present (Samsung AVPlay fails immediately if enc.key has self-signed SSL or 403!)
+        key_ok = True
+        key_uris = re.findall(r'#EXT-X-KEY:[^\r\n]*URI="([^"]+)"', playlist_body, re.IGNORECASE)
+        if key_uris:
+            key_url = urllib.parse.urljoin(playlist_url, key_uris[0])
+            if urllib.parse.urlparse(key_url).port not in (None, 80, 443):
+                info["standard_port"] = False
+            try:
+                req_k = urllib.request.Request(key_url, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req_k, timeout=4.5, context=STRICT_SSL_CTX) as resp_k:
+                    k_bytes = resp_k.read(64)
+                    if resp_k.status != 200 or len(k_bytes) < 16:
+                        key_ok = False
+            except Exception:
+                key_ok = False
+                info["strict_ssl_ok"] = False
+
+        if target_seg and key_ok:
             seg_url, seg_dur = target_seg
-            seg_host = urllib.parse.urlparse(seg_url).hostname or ""
+            parsed_seg = urllib.parse.urlparse(seg_url)
+            if parsed_seg.port not in (None, 80, 443):
+                info["standard_port"] = False
+            seg_host = parsed_seg.hostname or ""
             if seg_host:
                 info["cdn_host"] = seg_host
                 try:
@@ -373,7 +407,7 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
             t0 = time.monotonic()
             max_seg_cap = 2_097_152  # 2MB cap covers full 2s-6s 1080P .ts segment
             req = urllib.request.Request(seg_url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
+            with urllib.request.urlopen(req, timeout=timeout, context=STRICT_SSL_CTX) as resp:
                 first = resp.read(8192)
                 ttfb_ms = int((time.monotonic() - t0) * 1000)
                 rest = resp.read(max_seg_cap - len(first) + 1)
@@ -447,9 +481,11 @@ def enrich_cdn_geoip(results: list[dict[str, Any]]) -> None:
         mbps_pts = min(int(mbps * 45), 160) if mbps > 0 else min((r.get("bitrate_kbps") or 0) // 100, 50)
         ts_pts = (150 + min((r.get("ts_kbps") or 0) // 250, 45)) if r.get("ts_ok") else 0
         clean_pts = 140 if r.get("ad_clean") else (-220 * min(int(r.get("ad_splices") or 0), 2))
+        port_pen = 0 if r.get("standard_port", True) else 450
+        ssl_pen = 0 if r.get("strict_ssl_ok", True) else 600
         ad_pen = 1000 if r.get("has_ads") else 0
         lat_pen = (r.get("latency_ms") or 0) // 40
-        r["quality_score"] = q_pts + ov_pts + mbps_pts + ts_pts + clean_pts - ad_pen - lat_pen
+        r["quality_score"] = q_pts + ov_pts + mbps_pts + ts_pts + clean_pts - port_pen - ssl_pen - ad_pen - lat_pen
         r.pop("cdn_ip", None)
 
 
@@ -530,6 +566,8 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         "measured_mbps": m3u8_info["measured_mbps"],
         "ad_splices": m3u8_info["ad_splices"],
         "ad_clean": m3u8_info["ad_clean"] and not bool(seed.get("has_ads", False)),
+        "strict_ssl_ok": m3u8_info["strict_ssl_ok"],
+        "standard_port": m3u8_info["standard_port"],
         "quality_tier": m3u8_info["quality_tier"],
         "quality_label": m3u8_info["quality_label"],
         "bitrate_kbps": m3u8_info["bitrate_kbps"],
@@ -713,12 +751,16 @@ def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit:
 
 
 def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, updated_at_tw: str) -> dict[str, Any]:
-    # Strictly exclude ad-injected sources from Home poster rows and Hero carousel!
-    clean_sources = [s for s in healthy_sources if not s.get("has_ads") and s.get("ad_splices", 0) == 0] or [
-        s for s in healthy_sources if not s.get("has_ads")
-    ] or healthy_sources
-    preferred = [s for s in clean_sources if s.get("ts_ok")] or [s for s in clean_sources if s["m3u8_ok"]] or clean_sources
-    pool = preferred[:8]
+    # Strictly prioritize standard-port (:443), valid-CA-SSL, ad-free sources verified on Samsung Tizen 9.0 AVPlay!
+    tizen_safe = [
+        s for s in healthy_sources
+        if not s.get("has_ads") and s.get("standard_port", True) and s.get("strict_ssl_ok", True)
+    ]
+    clean_zero_ad = [s for s in tizen_safe if s.get("ad_splices", 0) == 0]
+    ordered_pool = clean_zero_ad + [s for s in tizen_safe if s not in clean_zero_ad]
+    if not ordered_pool:
+        ordered_pool = [s for s in healthy_sources if not s.get("has_ads")] or healthy_sources
+    pool = ordered_pool[:10]
 
     movies = collect_from_sources(
         pool,
@@ -824,6 +866,7 @@ def main() -> int:
     results.sort(
         key=lambda x: (
             1 if x.get("has_ads") else 0,
+            0 if (x.get("standard_port", True) and x.get("strict_ssl_ok", True)) else 1,
             0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2),
             0 if x.get("ad_clean") else 1,
             -x.get("quality_score", 0),

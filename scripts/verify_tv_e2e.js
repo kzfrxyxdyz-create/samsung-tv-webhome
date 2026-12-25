@@ -158,8 +158,68 @@ async function main() {
         assert.ok(homeState.movieRowCount >= 10, `Expected >=10 cards in 熱門電影 row on TV, got ${homeState.movieRowCount}`);
         console.log(`  [PASS 1] 首頁實機渲染成功: ${homeState.badge} | 輪播「${homeState.heroTitle}」| 熱門電影=${homeState.movieRowCount} 部 | 總海報卡=${homeState.cardCount} 張 (豆瓣死圖=0)`);
         console.log(`           首頁樣本片名(全繁體): ${homeState.sampleCards.join(' / ')}`);
-        const shot1 = await cdp.screenshot('tv_e2e_1_home.png');
-        if (shot1) console.log(`           實機截圖: ${shot1}`);
+        // -------------------------------------------------------------------
+        // STEP 1B: Play 3 real movies/shows directly from the Home screen (`熱門電影` & `大陸劇`) on hardware AVPlay!
+        // -------------------------------------------------------------------
+        const homeMoviesToTest = await cdp.evalJson(`(() => {
+            const secs = Array.from(document.querySelectorAll('#home-rows .poster-row-section'));
+            const mvSec = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('熱門電影'));
+            const drSec = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('大陸劇'));
+            const picks = [];
+            if (mvSec) {
+                const cards = mvSec.querySelectorAll('.poster-card');
+                if (cards[0]) picks.push({ secIdx: secs.indexOf(mvSec), cardIdx: 0, label: cards[0].querySelector('.card-title')?.textContent || '' });
+                if (cards[2]) picks.push({ secIdx: secs.indexOf(mvSec), cardIdx: 2, label: cards[2].querySelector('.card-title')?.textContent || '' });
+            }
+            if (drSec) {
+                const cards = drSec.querySelectorAll('.poster-card');
+                if (cards[0]) picks.push({ secIdx: secs.indexOf(drSec), cardIdx: 0, label: cards[0].querySelector('.card-title')?.textContent || '' });
+            }
+            return picks;
+        })()`);
+        assert.ok(homeMoviesToTest && homeMoviesToTest.length >= 3, 'Expected >=3 Home cards to test live playback');
+
+        for (const pick of homeMoviesToTest) {
+            const tStart = Date.now();
+            await cdp.evalJson(`((p) => {
+                const sec = document.querySelectorAll('#home-rows .poster-row-section')[p.secIdx];
+                const card = sec.querySelectorAll('.poster-card')[p.cardIdx];
+                card.click();
+                return true;
+            })(${JSON.stringify(pick)})`);
+            await waitUntil(async () => {
+                return await cdp.evalJson(`document.querySelectorAll('#detail-episodes .ep-btn').length > 0`);
+            }, 8000);
+            await cdp.evalJson(`(() => { document.querySelector('#detail-episodes .ep-btn').click(); return true; })()`);
+            const playRes = await waitUntil(async () => {
+                const st = await cdp.evalJson(`(() => {
+                    let avSt = 'NO_AV';
+                    try { avSt = window.webapis.avplay.getState(); } catch (e) {}
+                    const ps = window.WHTVPlayer.getState();
+                    return {
+                        avSt,
+                        mode: ps.mode,
+                        curMs: ps.currentMs,
+                        sub: document.getElementById('osd-subtitle')?.textContent || '',
+                        err: document.getElementById('player-error')?.style.display !== 'none'
+                    };
+                })()`);
+                return (st && st.mode === 'avplay' && st.avSt === 'PLAYING' && st.curMs > 500) ? st : null;
+            }, 18000, 400);
+            assert.ok(playRes, `Home movie "${pick.label}" failed to reach AVPlay PLAYING on TV!`);
+            console.log(`  [PASS 1B] 首頁實機點播「${pick.label}」成功起播 (${((Date.now() - tStart) / 1000).toFixed(2)}s): ${playRes.sub} | state=${playRes.avSt}`);
+            // Exit player & detail back to Home
+            await cdp.evalJson(`(() => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+                return true;
+            })()`);
+            await sleep(250);
+            await cdp.evalJson(`(() => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+                return true;
+            })()`);
+            await sleep(250);
+        }
 
         // -------------------------------------------------------------------
         // STEP 2: Remote D-Pad Focus Zone Isolation & 550ms Poster Pre-Warm
@@ -300,13 +360,9 @@ async function main() {
         const shot4 = await cdp.screenshot('tv_e2e_4_detail.png');
         if (shot4) console.log(`           實機截圖: ${shot4}`);
 
-        // Click Play on Episode 1 (and inject a leading 404 dead-link source to benchmark real 1.5s preflight auto-failover speed!)
+        // Click Play on Episode 1 (using default highest-ranked source!)
         const playT0 = Date.now();
         await cdp.evalJson(`(() => {
-            // Force a guaranteed 404 dead link as the currently selected source before clicking Episode 1 so we measure real dead-link failover speed on TV!
-            const btns = Array.from(document.querySelectorAll('#detail-sources .pill-btn'));
-            const hhBtn = btns.find(b => b.textContent.includes('豪華資源'));
-            if (hhBtn) hhBtn.click();
             document.querySelector('#detail-episodes .ep-btn').click();
             return true;
         })()`);

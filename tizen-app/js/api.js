@@ -166,15 +166,16 @@
 
             var timer = setTimeout(function () {
                 if (settled) return;
-                try { xhr.abort(); } catch (e) {}
+                // IMPORTANT: Settle FIRST before xhr.abort(), because Chromium xhr.abort() synchronously fires onreadystatechange(readyState=4, status=0)!
                 finish({ ok: false, timedOut: true, definiteDead: false, status: 0, reason: '預檢逾時 (' + budgetMs + 'ms)' });
+                try { xhr.abort(); } catch (e) {}
             }, budgetMs);
 
             if (signal && typeof signal.addEventListener === 'function') {
                 signal.addEventListener('abort', function () {
                     if (settled) return;
-                    try { xhr.abort(); } catch (e) {}
                     finish({ ok: false, aborted: true, definiteDead: false, status: 0, reason: 'aborted' });
+                    try { xhr.abort(); } catch (e) {}
                 });
             }
 
@@ -182,16 +183,17 @@
                 if (settled) return;
                 if (xhr.readyState >= 2 && xhr.status >= 400) {
                     var badStatus = xhr.status;
-                    try { xhr.abort(); } catch (e) {}
                     finish({ ok: false, definiteDead: true, status: badStatus, reason: 'HTTP ' + badStatus });
+                    try { xhr.abort(); } catch (e) {}
                     return;
                 }
                 if (xhr.readyState === 3 && xhr.status >= 200 && xhr.status < 300) {
                     var chunk = '';
                     try { chunk = xhr.responseText || ''; } catch (e2) {}
                     if (chunk.length >= 128 && chunk.toUpperCase().indexOf('#EXTM3U') !== -1 && chunk.toUpperCase().indexOf('#EXT-X-STREAM-INF') === -1) {
+                        var okStatus = xhr.status;
+                        finish({ ok: true, status: okStatus, elapsedMs: Date.now() - t0 });
                         try { xhr.abort(); } catch (e3) {}
-                        finish({ ok: true, status: xhr.status, elapsedMs: Date.now() - t0 });
                         return;
                     }
                 }
