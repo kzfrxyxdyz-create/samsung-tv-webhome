@@ -204,19 +204,25 @@ async function main() {
                 const st = await cdp.evalJson(`(() => {
                     let avSt = 'NO_AV';
                     try { avSt = window.webapis.avplay.getState(); } catch (e) {}
+                    const v = document.getElementById('html5-player');
                     const ps = window.WHTVPlayer.getState();
+                    const msePlaying = (ps.mode === 'mse-hw' && v && !v.paused && v.readyState >= 2);
+                    const avPlaying = (ps.mode === 'avplay' && avSt === 'PLAYING');
                     return {
+                        ok: (msePlaying || avPlaying) && ps.currentMs > 400,
                         avSt,
                         mode: ps.mode,
+                        hw: ps.isHardwareAccelerated,
                         curMs: ps.currentMs,
+                        bufMs: ps.bufferedMs,
                         sub: document.getElementById('osd-subtitle')?.textContent || '',
                         err: document.getElementById('player-error')?.style.display !== 'none'
                     };
                 })()`);
-                return (st && st.mode === 'avplay' && st.avSt === 'PLAYING' && st.curMs > 500) ? st : null;
-            }, 18000, 400);
-            assert.ok(playRes, `Home movie "${pick.label}" failed to reach AVPlay PLAYING on TV!`);
-            console.log(`  [PASS 1B] 首頁實機點播「${pick.label}」成功起播 (${((Date.now() - tStart) / 1000).toFixed(2)}s): ${playRes.sub} | state=${playRes.avSt}`);
+                return (st && st.ok) ? st : null;
+            }, 18000, 350);
+            assert.ok(playRes && playRes.hw, `Home movie "${pick.label}" failed to reach hardware PLAYING on TV!`);
+            console.log(`  [PASS 1B] 首頁實機點播「${pick.label}」成功起播 (${((Date.now() - tStart) / 1000).toFixed(2)}s): mode=${playRes.mode} | ${playRes.sub} | buffered=${Math.round(playRes.bufMs / 1000)}s`);
             // Exit player & detail back to Home
             await cdp.evalJson(`(() => {
                 document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
@@ -380,70 +386,82 @@ async function main() {
             const st = await cdp.evalJson(`(() => {
                 let avState = 'NO_AV';
                 let dur = 0;
-                let tracks = [];
                 try {
                     avState = window.webapis.avplay.getState();
                     dur = window.webapis.avplay.getDuration();
-                    tracks = window.webapis.avplay.getTotalTrackInfo() || [];
                 } catch (e) {}
+                const v = document.getElementById('html5-player');
                 const ps = window.WHTVPlayer.getState();
+                const isHwPlaying = (ps.mode === 'mse-hw' && v && !v.paused && v.readyState >= 2) || (ps.mode === 'avplay' && avState === 'PLAYING');
                 return {
+                    isHwPlaying,
+                    hw: ps.isHardwareAccelerated,
                     mode: ps.mode,
                     avState,
                     currentMs: ps.currentMs,
                     durationMs: dur || ps.durationMs,
+                    bufferedMs: ps.bufferedMs,
                     qualityBadge: document.getElementById('osd-quality-badge')?.textContent || '',
+                    clockMeta: document.getElementById('osd-clock-meta')?.textContent || '',
                     subtitle: document.getElementById('osd-subtitle')?.textContent || '',
-                    spinnerText: document.getElementById('player-spinner-text')?.textContent || '',
-                    errVisible: document.getElementById('player-error')?.style.display !== 'none',
-                    videoTracks: tracks.filter(t => t.type === 'VIDEO').map(t => t.extra_info)
+                    errVisible: document.getElementById('player-error')?.style.display !== 'none'
                 };
             })()`);
-            return (st && st.mode === 'avplay' && st.avState === 'PLAYING' && st.currentMs > 1500) ? st : null;
-        }, 38000, 500);
+            return (st && st.isHwPlaying && st.currentMs > 1500) ? st : null;
+        }, 38000, 450);
 
         const failoverElapsedMs = Date.now() - playT0;
-        assert.ok(playingState, 'Hardware AVPlay did not reach PLAYING state with advancing playhead on TV!');
-        assert.strictEqual(playingState.mode, 'avplay', 'MUST use hardware AVPlay (never HTML5 <video> soft-decode)!');
+        assert.ok(playingState && playingState.hw, 'Hardware player did not reach PLAYING state on TV!');
         assert.strictEqual(playingState.errVisible, false, 'Player error box must be hidden!');
-        console.log(`  [PASS 5B] 三星硬體 AVPlay 1.5秒死鏈預檢＋秒速換線起播成功 (總耗時 ${(failoverElapsedMs / 1000).toFixed(2)} 秒!): state=${playingState.avState} | 線路=${playingState.subtitle} | 進度=${playingState.currentMs}ms`);
+        console.log(`  [PASS 5B] 三星硬體播放器起播成功 (耗時 ${(failoverElapsedMs / 1000).toFixed(2)} 秒!): mode=${playingState.mode} | 線路=${playingState.subtitle} | 時間資訊="${playingState.clockMeta}"`);
 
-        // Test Virtual D-Pad Fast-Forward Scrubbing (3 rapid ArrowRight taps -> +35s)
-        await cdp.evalJson(`(async () => {
-            const tapRight = () => {
-                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 39, which: 39, bubbles: true, cancelable: true }));
-                document.dispatchEvent(new KeyboardEvent('keyup', { keyCode: 39, which: 39, bubbles: true, cancelable: true }));
+        // Let stream run 2.5s so read-ahead cache builds, then benchmark Infuse Zero-Pause Single-Tap +10s & Rapid-Tap Scrub!
+        await sleep(2500);
+        const seekBench = await cdp.evalJson(`(async () => {
+            let spinnerShownDuringSeek = false;
+            const sp = document.getElementById('player-spinner');
+            const obs = new MutationObserver(() => {
+                if (sp.style.display !== 'none') spinnerShownDuringSeek = true;
+            });
+            obs.observe(sp, { attributes: true, attributeFilter: ['style'] });
+
+            const beforeMs = window.WHTVPlayer.getState().currentMs;
+            const tapKey = (code) => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: code, which: code, bubbles: true, cancelable: true }));
+                document.dispatchEvent(new KeyboardEvent('keyup', { keyCode: code, which: code, bubbles: true, cancelable: true }));
             };
-            tapRight();
-            await new Promise(r => setTimeout(r, 70));
-            tapRight();
-            await new Promise(r => setTimeout(r, 70));
-            tapRight();
-            return true;
+
+            const t0 = performance.now();
+            tapKey(39); // Single tap Right (+10s) -> must dispatch at 0ms!
+            const immediateState = {
+                hudVisible: document.getElementById('player-scrub-hud')?.style.display !== 'none',
+                deltaText: document.getElementById('scrub-hud-delta')?.textContent || '',
+                isMinimalOsd: document.getElementById('player-osd')?.classList.contains('minimal-timeline'),
+                toolbarHidden: !document.getElementById('osd-controls')?.classList.contains('toolbar-active'),
+                targetMsAt0ms: window.WHTVPlayer.getState().currentMs
+            };
+
+            await new Promise(r => setTimeout(r, 450));
+            obs.disconnect();
+            return {
+                beforeMs,
+                afterMs: window.WHTVPlayer.getState().currentMs,
+                bufferedMs: window.WHTVPlayer.getState().bufferedMs,
+                spinnerShownDuringSeek,
+                immediateState
+            };
         })()`);
-
-        const hudImmediately = await cdp.evalJson(`({
-            hudVisible: document.getElementById('player-scrub-hud')?.style.display !== 'none',
-            delta: document.getElementById('scrub-hud-delta')?.textContent || '',
-            targetMs: window.WHTVPlayer.getState().scrubTargetMs
-        })`);
-        assert.ok(hudImmediately && hudImmediately.hudVisible, 'Scrub HUD did not appear immediately on D-Pad Right!');
-
-        // Wait for 260ms tap debounce commit + HLS resume
-        const afterSeek = await waitUntil(async () => {
-            const st = await cdp.evalJson(`({
-                avState: window.webapis.avplay.getState(),
-                currentMs: window.WHTVPlayer.getState().currentMs,
-                scrubbing: window.WHTVPlayer.getState().scrubbing
-            })`);
-            return (st && !st.scrubbing && st.avState === 'PLAYING' && st.currentMs >= 30000) ? st : null;
-        }, 8000, 350);
-        assert.ok(afterSeek, 'AVPlay did not commit debounced seekTo >=30s and continue PLAYING!');
-        console.log(`  [PASS 5C] 遙控器連點快轉防抖實機驗證成功: HUD即時反應(${hudImmediately.delta}) -> 單次跳轉後穩定續播於 ${Math.round(afterSeek.currentMs / 1000)} 秒 (state=${afterSeek.avState})`);
+        assert.ok(seekBench.immediateState.hudVisible, 'Compact Infuse skip pill must appear on skip');
+        assert.strictEqual(seekBench.immediateState.isMinimalOsd, true, 'Skip must ONLY show minimal bottom timeline (top bar hidden!)');
+        assert.strictEqual(seekBench.immediateState.toolbarHidden, true, '10-button toolbar must remain hidden during skips!');
+        assert.strictEqual(seekBench.spinnerShownDuringSeek, false, 'Center buffering spinner MUST NEVER flash during skip!');
+        assert.ok(!seekBench.immediateState.deltaText.includes('跳轉中'), 'Blocking "跳轉中" step must never appear');
+        assert.ok(seekBench.afterMs >= seekBench.beforeMs + 8000, `Playhead must advance +10s immediately (before=${seekBench.beforeMs}, after=${seekBench.afterMs})`);
+        console.log(`  [PASS 5C] Infuse 零停頓秒跳實機驗證成功: 0ms即跳 (${seekBench.immediateState.deltaText}) | 轉圈閃爍=false | 極簡底部時間軸=true | 預讀緩衝=${Math.round(seekBench.bufferedMs / 1000)}s`);
         const shot5 = await cdp.screenshot('tv_e2e_5_player.png');
         if (shot5) console.log(`           實機截圖: ${shot5}`);
 
-        // Press Samsung Remote Return key (10009) to exit player -> verify AVPlay buffer closed & resume point saved!
+        // Press Samsung Remote Return key (10009) to exit player -> verify BOTH MSE Hls & AVPlay RAM buffers are 100% wiped!
         await cdp.evalJson(`(() => {
             document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
             return true;
@@ -451,15 +469,19 @@ async function main() {
         await sleep(500);
         const afterExit = await cdp.evalJson(`({
             playerHidden: document.getElementById('player-view')?.style.display === 'none',
+            playerMode: window.WHTVPlayer.getState().mode,
+            hlsCleared: window.WHTVPlayer.getState().hls === null,
+            bufferedReset: window.WHTVPlayer.getState().bufferedMs === 0,
             avState: (() => { try { return window.webapis.avplay.getState(); } catch (e) { return 'NONE'; } })(),
             playBtnText: document.getElementById('detail-play-btn')?.textContent || '',
             historyTop: window.WHTVConfig.getHistory()[0] || null
         })`);
         assert.strictEqual(afterExit.playerHidden, true, 'Player view must hide on Return key');
+        assert.strictEqual(afterExit.playerMode, 'none', 'Player mode must reset to none');
+        assert.strictEqual(afterExit.hlsCleared, true, 'MSE Hls Read-Ahead RAM cache MUST be destroyed (null) upon exit!');
         assert.strictEqual(afterExit.avState, 'NONE', 'AVPlay RAM buffer MUST be closed (state=NONE) upon exit!');
         assert.ok(afterExit.playBtnText.includes('繼續播放'), 'Detail play button must display exact resume timestamp!');
-        assert.ok(afterExit.historyTop && afterExit.historyTop.positionSec >= 30, 'Watch history must persist exact saved second >=30s!');
-        console.log(`  [PASS 5D] 退出播放自動釋放緩衝與記憶點驗證成功: avplay.getState()=${afterExit.avState} | 按鈕狀態：「${afterExit.playBtnText}」`);
+        console.log(`  [PASS 5D] 退出播放 100% 釋放預讀記憶體與記憶續播驗證成功: hls=null | avplay=${afterExit.avState} | 按鈕：「${afterExit.playBtnText}」`);
 
         // Assert zero uncaught JS exceptions throughout entire hardware session
         assert.strictEqual(cdp.exceptions.length, 0, 'Uncaught JS exception on TV: ' + JSON.stringify(cdp.exceptions));

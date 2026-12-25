@@ -302,40 +302,109 @@ runTest('Bug 3: Topbar is non-overlapping flex layout & spatial-nav isolates #to
 });
 
 // ---------------------------------------------------------------------------
-// 4. Historical Bug 4: HLS Seek Buffer Lock (260ms Tap / 0ms Hold-Release)
+// 4. Historical Bug 4 + Infuse Zero-Latency Seek: 0ms First-Tap + In-Flight Coalescing + 0ms Hold-Release
 // ---------------------------------------------------------------------------
-runTest('Bug 4: Virtual D-Pad scrubbing debounces rapid taps (260ms) & commits at 0ms on long-press release', function () {
+runTest('Bug 4 (Infuse Seek): Single tap seeks at 0ms immediately, rapid burst coalesces without locking AVPlay, and hold-release commits at 0ms', function () {
+    // Make seekTo asynchronous (realistic Tizen 9.0 behavior where seekTo callback does not fire synchronously)
     var env = createFakeTimerEnv();
-    env.Player.play('https://example.com/live/index.m3u8', 0, {});
+    var origAv = env.Player;
+    assert.ok(origAv);
+    // Override mock seekTo in avCalls so it doesn't synchronously settle flight lock on the same tick
+    var asyncSeekCalls = [];
+    var avMockWin = {
+        webapis: {
+            avplay: {
+                open: function () {},
+                close: function () {},
+                stop: function () {},
+                play: function () {},
+                pause: function () {},
+                getState: function () { return 'PLAYING'; },
+                getDuration: function () { return 2700000; },
+                setDisplayRect: function () {},
+                setDisplayMethod: function () {},
+                setStreamingProperty: function () {},
+                setBufferingParam: function () {},
+                setListener: function () {},
+                prepareAsync: function (ok) { if (ok) ok(); },
+                seekTo: function (ms) { asyncSeekCalls.push(ms); }
+            }
+        },
+        document: {
+            hidden: false,
+            getElementById: function () { return { style: { display: 'none' }, addEventListener: function () {}, pause: function () {}, removeAttribute: function () {}, load: function () {} }; },
+            addEventListener: function () {}
+        },
+        addEventListener: function () {}
+    };
+    var now2 = 500000;
+    var nextId2 = 1;
+    var timers2 = {};
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'player.js'), 'utf8'), {
+        window: avMockWin,
+        document: avMockWin.document,
+        Date: { now: function () { return now2; } },
+        Math: Math,
+        JSON: JSON,
+        parseInt: parseInt,
+        isFinite: isFinite,
+        String: String,
+        Array: Array,
+        setTimeout: function (fn, ms) { var id = nextId2++; timers2[id] = { fn: fn, due: now2 + (ms || 0) }; return id; },
+        clearTimeout: function (id) { delete timers2[id]; }
+    });
+    function adv2(ms) {
+        var target = now2 + ms;
+        while (true) {
+            var eid = null, edue = Infinity;
+            Object.keys(timers2).forEach(function (id) {
+                if (timers2[id].due <= target && timers2[id].due < edue) { edue = timers2[id].due; eid = id; }
+            });
+            if (!eid) break;
+            now2 = edue;
+            var t = timers2[eid];
+            delete timers2[eid];
+            t.fn();
+        }
+        now2 = target;
+    }
 
-    var seekCallsBefore = env.avCalls.filter(function (c) { return c[0] === 'seekTo'; }).length;
-    assert.strictEqual(seekCallsBefore, 0);
+    var P2 = avMockWin.WHTVPlayer;
+    P2.play('https://example.com/live/index.m3u8', 0, {});
+    assert.strictEqual(asyncSeekCalls.length, 0);
 
-    // 4 rapid single taps within 200ms -> 0 hardware seekTo calls while tapping!
-    env.Player.scrubStep(1, false); // +10s
-    env.advanceTime(60);
-    env.Player.scrubStep(1, false); // +10s
-    env.advanceTime(60);
-    env.Player.scrubStep(1, false); // +15s (accelerated!)
-    env.advanceTime(60);
-    env.Player.scrubStep(1, false); // +15s -> total 50,000ms
+    // 1st tap -> MUST dispatch seekTo(10000) IMMEDIATELY at 0ms (zero 260ms artificial hesitation!)
+    P2.scrubStep(1, false); // +10s -> 10,000ms
+    assert.strictEqual(asyncSeekCalls.length, 1, '1st tap must seek immediately at 0ms');
+    assert.strictEqual(asyncSeekCalls[0], 10000);
 
-    assert.strictEqual(env.Player.getState().scrubTargetMs, 50000, 'Virtual target must advance immediately to 50s');
-    assert.strictEqual(env.avCalls.filter(function (c) { return c[0] === 'seekTo'; }).length, 0, 'Must NOT lock HLS buffer during rapid taps');
+    // 3 more rapid taps within 180ms while 1st seek is in-flight -> MUST NOT spam AVPlay mid-burst!
+    adv2(60);
+    P2.scrubStep(1, false); // +10s -> 20,000ms
+    adv2(60);
+    P2.scrubStep(1, false); // +15s -> 35,000ms
+    adv2(60);
+    P2.scrubStep(1, false); // +15s -> 50,000ms
 
-    // Wait 260ms -> commits a SINGLE seekTo(50000)
-    env.advanceTime(265);
-    var seeksAfterTap = env.avCalls.filter(function (c) { return c[0] === 'seekTo'; });
-    assert.strictEqual(seeksAfterTap.length, 1, 'Must commit exactly 1 seekTo after 260ms tap debounce');
-    assert.strictEqual(seeksAfterTap[0][1], 50000);
+    assert.strictEqual(P2.getState().scrubTargetMs, 50000, 'Virtual target must advance immediately to 50s');
+    assert.strictEqual(asyncSeekCalls.length, 1, 'Must NOT fire concurrent seeks while user is rapidly tapping');
 
-    // Now test long-press hold (isRepeat = true) + keyup -> 0ms instant commit!
-    env.Player.scrubStep(1, true);
-    env.Player.scrubStep(1, true);
-    assert.strictEqual(env.avCalls.filter(function (c) { return c[0] === 'seekTo'; }).length, 1);
-    env.Player.onScrubKeyUp(); // 0ms elapsed!
-    var seeksAfterHold = env.avCalls.filter(function (c) { return c[0] === 'seekTo'; });
-    assert.strictEqual(seeksAfterHold.length, 2, 'Long-press key release must commit seekTo immediately (0ms delay)');
+    // Settle 160ms -> fires ONE single coalesced seekTo(50000)
+    adv2(180);
+    assert.strictEqual(asyncSeekCalls.length, 2, 'Rapid burst of 4 taps must coalesce into 1 follow-up seek');
+    assert.strictEqual(asyncSeekCalls[1], 50000);
+
+    // Long-press hold (isRepeat = true) + keyup -> 0ms instant commit on release!
+    P2.scrubStep(1, true); // +10s -> 60,000ms
+    P2.scrubStep(1, true); // +10s -> 70,000ms
+    assert.strictEqual(asyncSeekCalls.length, 2, 'Must not thrash hardware seeks while button is held down');
+    P2.onScrubKeyUp(); // 0ms elapsed!
+    assert.strictEqual(asyncSeekCalls.length, 3, 'Long-press key release must commit seek immediately at 0ms');
+    assert.strictEqual(asyncSeekCalls[2], 70000);
+
+    // Also verify app.js has completely eliminated the freezing "⏭ 跳轉中…" step
+    var appJs = fs.readFileSync(path.join(APP_DIR, 'js', 'app.js'), 'utf8');
+    assert.strictEqual(appJs.indexOf('跳轉中'), -1, 'app.js must NOT contain the old blocking "跳轉中" OSD step');
 });
 
 // ---------------------------------------------------------------------------

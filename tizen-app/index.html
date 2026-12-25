@@ -200,8 +200,13 @@
         </div>
 
         <div id="player-scrub-hud" class="player-scrub-hud" style="display:none;">
-            <div id="scrub-hud-delta" class="scrub-hud-delta">⏩ +00:10</div>
-            <div id="scrub-hud-time" class="scrub-hud-time">00:00 / 00:00</div>
+            <span id="scrub-hud-delta" class="scrub-hud-delta">+10秒</span>
+            <span id="scrub-hud-time" class="scrub-hud-time"></span>
+        </div>
+
+        <div id="osd-mini-buffer" class="osd-mini-buffer" style="display:none;">
+            <span class="mini-buffer-dot"></span>
+            <span id="osd-mini-buffer-text">預讀銜接中</span>
         </div>
 
         <div id="next-ep-banner" class="next-ep-banner" style="display:none;">
@@ -209,24 +214,30 @@
             <div id="next-ep-hint" class="next-ep-hint">確定鍵：立刻下一集　返回鍵：取消並繼續看片尾</div>
         </div>
 
-        <div id="player-osd" class="player-osd">
-            <div class="osd-top">
+        <div id="player-osd" class="player-osd" data-osd-mode="info">
+            <div class="osd-top" id="osd-top">
                 <div>
                     <div id="osd-title" class="osd-title">影片標題</div>
                     <div class="osd-sub-row">
                         <span id="osd-subtitle" class="osd-subtitle">線路名稱 · 第 1 集</span>
                         <span id="osd-quality-badge" class="osd-quality-badge" style="display:none;">偵測畫質中</span>
+                        <span id="osd-cache-badge" class="osd-cache-badge" style="display:none;">預讀 0s</span>
                     </div>
                 </div>
-                <div class="osd-hint">左右鍵：快轉／倒退　確定鍵：暫停／繼續　下鍵：工具列　返回鍵：退出</div>
+                <div class="osd-right-meta">
+                    <div id="osd-clock-meta" class="osd-clock-meta">--:--</div>
+                    <div class="osd-hint">左右：秒跳　確定：暫停　上：資訊　下：選項</div>
+                </div>
             </div>
-            <div class="osd-bottom">
+            <div class="osd-bottom" id="osd-bottom">
                 <div class="progress-wrap">
                     <span id="osd-time-cur" class="time-text">00:00</span>
-                    <div class="progress-bar">
+                    <div class="progress-bar" id="osd-progress-track">
+                        <div id="osd-buffer-fill" class="progress-buffer-fill"></div>
                         <div id="osd-progress-fill" class="progress-fill"></div>
+                        <div id="osd-progress-thumb" class="progress-thumb"></div>
                     </div>
-                    <span id="osd-time-total" class="time-text">00:00</span>
+                    <span id="osd-time-total" class="time-text">-00:00</span>
                 </div>
                 <div id="osd-controls" class="osd-controls">
                     <button id="ctrl-prev" class="btn btn-osd focusable">⏮ 上一集</button>
@@ -248,6 +259,7 @@
     <div id="toast" class="toast" style="display:none;"></div>
 
     <!-- SCRIPTS -->
+    <script src="js/vendor/hls.min.js"></script>
     <script src="js/zh-conv.js"></script>
     <script src="js/aggregator.js"></script>
     <script src="js/m3u8-cleaner.js"></script>
