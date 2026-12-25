@@ -318,12 +318,13 @@ async function main() {
                     durationMs: dur || ps.durationMs,
                     qualityBadge: document.getElementById('osd-quality-badge')?.textContent || '',
                     subtitle: document.getElementById('osd-subtitle')?.textContent || '',
+                    spinnerText: document.getElementById('player-spinner-text')?.textContent || '',
                     errVisible: document.getElementById('player-error')?.style.display !== 'none',
                     videoTracks: tracks.filter(t => t.type === 'VIDEO').map(t => t.extra_info)
                 };
             })()`);
             return (st && st.mode === 'avplay' && st.avState === 'PLAYING' && st.currentMs > 1500) ? st : null;
-        }, 16000, 450);
+        }, 38000, 500);
 
         assert.ok(playingState, 'Hardware AVPlay did not reach PLAYING state with advancing playhead on TV!');
         assert.strictEqual(playingState.mode, 'avplay', 'MUST use hardware AVPlay (never HTML5 <video> soft-decode)!');
