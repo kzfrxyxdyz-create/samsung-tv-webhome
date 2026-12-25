@@ -55,17 +55,22 @@ fi
 sdb -s "$DEV" capability 2>&1 || true
 
 echo "--- [3/3] 安裝並啟動 WebHomeTV ---"
-INSTALL_LOG=$(tizen install -n WebHomeTV.wgt -t "$DEV" -- /work/dist 2>&1)
+TARGET_NAME=$(sdb devices | awk -v d="$DEV" '$1 == d { print $3 }')
+if [ -z "$TARGET_NAME" ]; then TARGET_NAME="$DEV"; fi
+echo "使用安裝目標名稱: $TARGET_NAME"
+INSTALL_LOG=$(tizen install -n WebHomeTV.wgt -t "$TARGET_NAME" -- /work/dist 2>&1)
 INSTALL_RC=$?
 echo "$INSTALL_LOG"
 
 if [ $INSTALL_RC -ne 0 ] || echo "$INSTALL_LOG" | grep -qiE "install failed|invalid certificate|check certificate error"; then
   echo "INSTALL_RC=$INSTALL_RC"
+  echo "--- 嘗試透過 sdb shell 讀取 DUID ---"
+  sdb -s "$DEV" shell 0 getduid 2>&1 || true
   if echo "$INSTALL_LOG" | grep -qiE "certificate|118|-12|author|distributor|signature"; then
     echo "CERT_REJECTED=1"
   fi
   exit 3
 fi
 
-tizen run -p WhTv902401.WebHomeTV -t "$DEV" 2>&1 || true
+tizen run -p WhTv902401.WebHomeTV -t "$TARGET_NAME" 2>&1 || true
 echo "DEPLOY_SUCCESS=1"
