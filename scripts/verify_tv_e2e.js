@@ -163,12 +163,19 @@ async function main() {
         // -------------------------------------------------------------------
         const homeMoviesToTest = await cdp.evalJson(`(() => {
             const secs = Array.from(document.querySelectorAll('#home-rows .poster-row-section'));
+            const histSec = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('繼續觀看'));
             const mvSec = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('熱門電影'));
             const drSec = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('大陸劇'));
             const picks = [];
+            if (histSec) {
+                const hCards = Array.from(histSec.querySelectorAll('.poster-card'));
+                const ansha = hCards.find(c => (c.querySelector('.card-title')?.textContent || '').includes('暗殺者們'));
+                if (ansha) picks.push({ secIdx: secs.indexOf(histSec), cardIdx: hCards.indexOf(ansha), label: '繼續觀看:暗殺者們', isHistoryDirect: true });
+            }
             if (mvSec) {
                 const cards = mvSec.querySelectorAll('.poster-card');
                 if (cards[0]) picks.push({ secIdx: secs.indexOf(mvSec), cardIdx: 0, label: cards[0].querySelector('.card-title')?.textContent || '' });
+                if (cards[1]) picks.push({ secIdx: secs.indexOf(mvSec), cardIdx: 1, label: cards[1].querySelector('.card-title')?.textContent || '' });
                 if (cards[2]) picks.push({ secIdx: secs.indexOf(mvSec), cardIdx: 2, label: cards[2].querySelector('.card-title')?.textContent || '' });
             }
             if (drSec) {
@@ -177,7 +184,7 @@ async function main() {
             }
             return picks;
         })()`);
-        assert.ok(homeMoviesToTest && homeMoviesToTest.length >= 3, 'Expected >=3 Home cards to test live playback');
+        assert.ok(homeMoviesToTest && homeMoviesToTest.length >= 4, 'Expected >=4 Home cards to test live playback');
 
         for (const pick of homeMoviesToTest) {
             const tStart = Date.now();
@@ -187,10 +194,12 @@ async function main() {
                 card.click();
                 return true;
             })(${JSON.stringify(pick)})`);
-            await waitUntil(async () => {
-                return await cdp.evalJson(`document.querySelectorAll('#detail-episodes .ep-btn').length > 0`);
-            }, 8000);
-            await cdp.evalJson(`(() => { document.querySelector('#detail-episodes .ep-btn').click(); return true; })()`);
+            if (!pick.isHistoryDirect) {
+                await waitUntil(async () => {
+                    return await cdp.evalJson(`document.querySelectorAll('#detail-episodes .ep-btn').length > 0`);
+                }, 8000);
+                await cdp.evalJson(`(() => { document.querySelector('#detail-episodes .ep-btn').click(); return true; })()`);
+            }
             const playRes = await waitUntil(async () => {
                 const st = await cdp.evalJson(`(() => {
                     let avSt = 'NO_AV';
