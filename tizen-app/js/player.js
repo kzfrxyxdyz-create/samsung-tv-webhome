@@ -433,11 +433,11 @@
         var directStartSec = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec) : -1;
 
         var hls = new window.Hls({
-            // Infuse-style Continuous Read-Ahead Memory Cache (2.5-3.5 min forward + 75s backward, capped safely at 85MB RAM)
-            maxBufferLength: 150,
-            maxMaxBufferLength: 210,
-            maxBufferSize: 85 * 1000 * 1000,
-            backBufferLength: 75,
+            // Infuse-style Continuous Read-Ahead Memory Cache (240s / 4-min forward + 30s backward, capped safely at 90MB RAM)
+            maxBufferLength: 240,
+            maxMaxBufferLength: 260,
+            maxBufferSize: 90 * 1000 * 1000,
+            backBufferLength: 30,
             startPosition: directStartSec,
             startLevel: -1,
             capLevelToPlayerSize: false,
@@ -533,7 +533,7 @@
         if (state.callbacks.onBufferingStart) state.callbacks.onBufferingStart();
         startWatchdog();
 
-        // Primary on Tizen 9.0 (Chromium 120 Hardware VPU + 3-min RAM Read-Ahead Cache), with automatic AVPlay fallback
+        // Primary on Tizen 9.0 (Chromium 120 Hardware VPU + 4-min RAM Read-Ahead Cache), with automatic AVPlay fallback
         if (hasMseHls()) {
             startMseHardwareEngine(url, resumeSec, token);
             return;
