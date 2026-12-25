@@ -1355,14 +1355,14 @@
                     showOsd(true);
                 }
             },
-            onArrowOverride: function (dir) {
+            onArrowOverride: function (dir, isRepeat) {
                 var playerVisible = $('player-view').style.display !== 'none';
                 var hasErr = $('player-error').style.display !== 'none';
                 if (!playerVisible || hasErr) return false;
 
                 if (!appState.playerToolbarMode) {
                     if (dir === 'left' || dir === 'right') {
-                        Player.scrubStep(dir === 'right' ? 1 : -1);
+                        Player.scrubStep(dir === 'right' ? 1 : -1, isRepeat);
                         return true;
                     }
                     if (dir === 'down') {
@@ -1381,6 +1381,11 @@
                     }
                 }
                 return false;
+            },
+            onArrowUpOverride: function () {
+                if ($('player-view').style.display !== 'none' && !appState.playerToolbarMode) {
+                    Player.onScrubKeyUp();
+                }
             },
             onEnterOverride: function () {
                 var playerVisible = $('player-view').style.display !== 'none';

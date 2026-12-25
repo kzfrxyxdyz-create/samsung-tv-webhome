@@ -8,6 +8,7 @@
         onMedia: function () {},
         onUserActivity: function () {},
         onArrowOverride: null,
+        onArrowUpOverride: null,
         onEnterOverride: null
     };
 
@@ -290,7 +291,7 @@
             var dirMap = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
             var dir = dirMap[code];
 
-            if (handlers.onArrowOverride && handlers.onArrowOverride(dir)) {
+            if (handlers.onArrowOverride && handlers.onArrowOverride(dir, !!ev.repeat)) {
                 return;
             }
 
@@ -320,16 +321,28 @@
         }
     }
 
+    function handleKeyUp(ev) {
+        var code = ev.keyCode;
+        if (!handlers.onArrowUpOverride) return;
+        if (code === 37 || code === 412) {
+            handlers.onArrowUpOverride('left');
+        } else if (code === 39 || code === 417) {
+            handlers.onArrowUpOverride('right');
+        }
+    }
+
     function init(opts) {
         if (opts) {
             if (opts.onBack) handlers.onBack = opts.onBack;
             if (opts.onMedia) handlers.onMedia = opts.onMedia;
             if (opts.onUserActivity) handlers.onUserActivity = opts.onUserActivity;
             if (opts.onArrowOverride) handlers.onArrowOverride = opts.onArrowOverride;
+            if (opts.onArrowUpOverride) handlers.onArrowUpOverride = opts.onArrowUpOverride;
             if (opts.onEnterOverride) handlers.onEnterOverride = opts.onEnterOverride;
         }
         registerTvKeys();
         document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('keyup', handleKeyUp);
     }
 
     function exitApp() {

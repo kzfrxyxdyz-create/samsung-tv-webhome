@@ -23,6 +23,7 @@
         scrubBaseMs: 0,
         scrubSteps: 0,
         scrubLastDir: 0,
+        scrubHadRepeat: false,
         scrubCommitTimer: null,
         ignoreTimeUntil: 0
     };
@@ -42,6 +43,7 @@
         state.scrubbing = false;
         state.scrubSteps = 0;
         state.scrubLastDir = 0;
+        state.scrubHadRepeat = false;
     }
 
     function startWatchdog() {
@@ -118,8 +120,12 @@
                     avplay.setStreamingProperty('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=3840x2160');
                 } catch (e) {}
                 try {
-                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 3);
-                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 4);
+                    // Sweet spot for Samsung ARMv7 TV: fast resume after seek without risking OOM crash
+                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 2);
+                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 2);
+                } catch (e) {}
+                try {
+                    avplay.setStreamingProperty('PREBUFFER_MODE', '10');
                 } catch (e) {}
 
                 avplay.setListener({
@@ -275,27 +281,33 @@
     }
 
     /**
-     * Instant virtual scrubbing with smart acceleration & debounced single commit.
-     * Lets users press/hold Left or Right freely even while AVPlay is buffering,
-     * then executes ONE single seekTo() directly to the chosen timestamp.
+     * Instant virtual scrubbing with tap / rapid-tap / hold-and-release support:
+     * - Single tap: commits quickly (260ms) so there's almost zero pause.
+     * - Rapid taps: resets window smoothly and accelerates (10s -> 15s -> 30s -> 60s).
+     * - Long press (hold): scrubs rapidly, then commits at 0ms the instant you release!
      */
-    function scrubStep(dir) {
+    function scrubStep(dir, isRepeat) {
         if (!state.scrubbing) {
             state.scrubbing = true;
             state.scrubBaseMs = state.currentMs;
             state.scrubTargetMs = state.currentMs;
             state.scrubSteps = 0;
             state.scrubLastDir = dir;
+            state.scrubHadRepeat = false;
         }
         if (dir !== state.scrubLastDir) {
             state.scrubSteps = 0;
             state.scrubLastDir = dir;
         }
+        if (isRepeat) {
+            state.scrubHadRepeat = true;
+        }
         state.scrubSteps++;
 
         var stepSec = 10;
-        if (state.scrubSteps >= 8) stepSec = 60;
-        else if (state.scrubSteps >= 4) stepSec = 30;
+        if (state.scrubSteps >= 10) stepSec = 60;
+        else if (state.scrubSteps >= 6) stepSec = 30;
+        else if (state.scrubSteps >= 3) stepSec = 15;
 
         var nextMs = state.scrubTargetMs + dir * stepSec * 1000;
         nextMs = Math.max(0, nextMs);
@@ -311,9 +323,17 @@
         }
 
         if (state.scrubCommitTimer) clearTimeout(state.scrubCommitTimer);
+        var waitMs = isRepeat ? 450 : 260;
         state.scrubCommitTimer = setTimeout(function () {
             commitScrubNow();
-        }, 650);
+        }, waitMs);
+    }
+
+    function onScrubKeyUp() {
+        // After a long-press hold, commit the seek immediately (0ms delay!) on release
+        if (state.scrubbing && state.scrubHadRepeat) {
+            commitScrubNow();
+        }
     }
 
     function commitScrubNow() {
@@ -361,6 +381,7 @@
         togglePlayPause: togglePlayPause,
         seekTo: seekTo,
         scrubStep: scrubStep,
+        onScrubKeyUp: onScrubKeyUp,
         commitScrubNow: commitScrubNow,
         jumpBy: jumpBy,
         formatTime: formatTime,
