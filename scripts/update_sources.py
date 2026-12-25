@@ -220,8 +220,9 @@ def enrich_cdn_geoip(results: list[dict[str, Any]]) -> None:
         ov_pts = 120 if r["is_overseas"] else 0
         bw_pts = min((r.get("bitrate_kbps") or 0) // 100, 50)
         ts_pts = (150 + min((r.get("ts_kbps") or 0) // 200, 40)) if r.get("ts_ok") else 0
+        ad_pen = 1000 if r.get("has_ads") else 0
         lat_pen = (r.get("latency_ms") or 0) // 40
-        r["quality_score"] = q_pts + ov_pts + bw_pts + ts_pts - lat_pen
+        r["quality_score"] = q_pts + ov_pts + bw_pts + ts_pts - ad_pen - lat_pen
         r.pop("cdn_ip", None)
 
 
@@ -298,6 +299,7 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         "quality_tier": m3u8_info["quality_tier"],
         "quality_label": m3u8_info["quality_label"],
         "bitrate_kbps": m3u8_info["bitrate_kbps"],
+        "has_ads": bool(seed.get("has_ads", False)),
         "cdn_host": m3u8_info["cdn_host"],
         "cdn_ip": m3u8_info["cdn_ip"],
         "sample_count": len(items),
@@ -415,8 +417,9 @@ def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit:
 
 
 def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, updated_at_tw: str) -> dict[str, Any]:
-    # Strictly prefer sources whose REAL .ts media segment verified cleanly!
-    preferred = [s for s in healthy_sources if s.get("ts_ok")] or [s for s in healthy_sources if s["m3u8_ok"]] or healthy_sources
+    # Strictly exclude ad-injected sources from Home poster rows and Hero carousel!
+    clean_sources = [s for s in healthy_sources if not s.get("has_ads")] or healthy_sources
+    preferred = [s for s in clean_sources if s.get("ts_ok")] or [s for s in clean_sources if s["m3u8_ok"]] or clean_sources
     pool = preferred[:6]
 
     movies = collect_from_sources(pool, ("动作片", "動作片", "科幻片", "剧情片", "劇情片", "喜剧片", "喜劇片", "电影", "電影"), 12)
@@ -497,13 +500,14 @@ def main() -> int:
                 results.append(res)
 
     enrich_cdn_geoip(results)
-    # Real TS-verified FIRST -> Quality-First -> Overseas-CDN-First!
-    results.sort(key=lambda x: (0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2), -x.get("quality_score", 0), x["latency_ms"]))
+    # Clean (no ads) FIRST -> Real TS-verified -> Quality-First -> Overseas-CDN-First!
+    results.sort(key=lambda x: (1 if x.get("has_ads") else 0, 0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2), -x.get("quality_score", 0), x["latency_ms"]))
     ts_verified = sum(1 for r in results if r.get("ts_ok"))
-    print(f"Top ranked sources ({ts_verified} real .ts verified):")
+    print(f"Top ranked sources ({ts_verified} real .ts verified, ad-heavy sources demoted to last):")
     for r in results[:8]:
         reg = r.get("cdn_country") or "?"
-        print(f"  - {r['name']}: score={r.get('quality_score')} | ts={r.get('ts_ok')} ({r.get('ts_kbps')}k) | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms")
+        ad = " [ADS]" if r.get("has_ads") else ""
+        print(f"  - {r['name']}: score={r.get('quality_score')} | ts={r.get('ts_ok')} ({r.get('ts_kbps')}k) | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms{ad}")
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_tw = now_utc.astimezone(dt.timezone(dt.timedelta(hours=8)))

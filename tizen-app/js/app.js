@@ -553,18 +553,28 @@
 
     function pickBestSourceForFilter(filter) {
         var current = getSourceById(filter.sourceId);
-        if (current && filter.type === 'all' && filter.region === 'all' && filter.genre === 'all') {
+        if (current && !(current.has_ads || current.id === 'uku') && filter.type === 'all' && filter.region === 'all' && filter.genre === 'all') {
             return { source: current, catIds: [null] };
         }
-        if (current) {
+        if (current && !(current.has_ads || current.id === 'uku')) {
             var curCats = resolveBrowseCategoryIds(current, filter);
             if (curCats.length > 0 && curCats[0] !== null) return { source: current, catIds: curCats };
         }
-        for (var i = 0; i < Math.min(appState.sources.length, 10); i++) {
+        // Prefer clean ad-free sources first!
+        for (var i = 0; i < appState.sources.length; i++) {
             var cand = appState.sources[i];
+            if (cand.has_ads || cand.id === 'uku') continue;
             var candCats = resolveBrowseCategoryIds(cand, filter);
             if (candCats.length > 0 && candCats[0] !== null) {
                 return { source: cand, catIds: candCats };
+            }
+        }
+        // Fallback to any source if no clean source has the category
+        for (var j = 0; j < appState.sources.length; j++) {
+            var fb = appState.sources[j];
+            var fbCats = resolveBrowseCategoryIds(fb, filter);
+            if (fbCats.length > 0 && fbCats[0] !== null) {
+                return { source: fb, catIds: fbCats };
             }
         }
         return { source: current || appState.sources[0], catIds: [null] };
@@ -630,6 +640,9 @@
             var latPen = Math.floor((s.latency_ms || 0) / 40);
             base = qPts + ovPts + tsPts - latPen;
         }
+        if (s.has_ads || s.id === 'uku') {
+            base -= 1000;
+        }
         // Apply TV-side Web SpeedGuard (Beijian ISP reality: EWMA latency + 30m failure cooldown!)
         var sgMap = Config.getSpeedGuardMap();
         var sg = sgMap[s.id];
@@ -684,7 +697,8 @@
         if (!s) return '';
         var parts = [s.name];
         if (s.quality_label) parts.push(s.quality_label);
-        if (s.is_overseas) parts.push('海外');
+        if (s.has_ads || s.id === 'uku') parts.push('備援');
+        else if (s.is_overseas) parts.push('海外');
         else if (s.cdn_country === 'CN') parts.push('內地');
         return parts.join(' · ');
     }
@@ -1475,6 +1489,39 @@
         showToast(next.enabled ? ('已設為自動跳片頭／片尾：' + next.introSec + ' 秒') : '已關閉自動跳片頭／片尾');
     }
 
+    /**
+     * Always re-pick the HIGHEST-QUALITY, ad-free, non-cooldown source when
+     * advancing to the next episode (never stay stuck on a fallback/720P line!).
+     */
+    function playNextEpisodeSmart(nextEpIdx) {
+        var cur = appState.detailItem;
+        var alts = (appState.detailAlternates || []).slice();
+        if (cur) {
+            var hasCur = alts.some(function (a) {
+                return a.source_id === cur.source_id && a.vod_id === cur.vod_id;
+            });
+            if (!hasCur) alts.push(cur);
+        }
+        // Only candidates that actually have nextEpIdx
+        var eligible = alts.filter(function (a) {
+            return a.episodes && a.episodes.length > nextEpIdx;
+        });
+        if (!eligible.length) {
+            showToast('已播放完畢');
+            closePlayer();
+            return;
+        }
+        eligible.sort(function (a, b) {
+            return getSourceScore(b.source_id) - getSourceScore(a.source_id);
+        });
+        var best = eligible[0];
+        if (cur && (best.source_id !== cur.source_id || best.vod_id !== cur.vod_id)) {
+            renderDetailUI(best, false);
+            showToast('下一集已自動選用最佳畫質線路：' + formatSourceBadge(best.source_id), 2800);
+        }
+        startPlayback(nextEpIdx, 0);
+    }
+
     function startOutroCountdown(nextEpIdx) {
         if (appState.outroCountdownTimer) return;
         var nextEp = appState.detailEpisodes[nextEpIdx];
@@ -1495,7 +1542,7 @@
             appState.outroCountdownSec--;
             if (appState.outroCountdownSec <= 0) {
                 clearOutroCountdown(false);
-                startPlayback(nextEpIdx, 0);
+                playNextEpisodeSmart(nextEpIdx);
             } else if (titleEl) {
                 titleEl.textContent = '即將跳過片尾 · ' + appState.outroCountdownSec + ' 秒後播放「' + nextEp.name + '」';
             }
@@ -1659,8 +1706,8 @@
             },
             onEnded: function () {
                 if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) {
-                    showToast('自動播放下一集…');
-                    startPlayback(appState.playerEpIndex + 1, 0);
+                    showToast('正在為下一集自動挑選最佳畫質線路…');
+                    playNextEpisodeSmart(appState.playerEpIndex + 1);
                 } else {
                     showToast('已播放完畢');
                     closePlayer();
@@ -1848,7 +1895,7 @@
             else showToast('已經是第 1 集了');
         });
         $('ctrl-next').addEventListener('click', function () {
-            if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) startPlayback(appState.playerEpIndex + 1, 0);
+            if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) playNextEpisodeSmart(appState.playerEpIndex + 1);
             else showToast('已經是最後一集了');
         });
         $('ctrl-skip-mode').addEventListener('click', cycleSkipModePreset);
@@ -1930,7 +1977,7 @@
                     var nextIdx = appState.playerEpIndex + 1;
                     clearOutroCountdown(false);
                     if (nextIdx < appState.detailEpisodes.length) {
-                        startPlayback(nextIdx, 0);
+                        playNextEpisodeSmart(nextIdx);
                     }
                     return true;
                 }

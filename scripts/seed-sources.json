@@ -20,6 +20,6 @@
   { "id": "hyzy", "name": "虎牙資源", "api": "https://www.huyaapi.com/api.php/provide/vod/", "priority": 19 },
   { "id": "mtzy", "name": "茅台資源", "api": "https://caiji.maotaizy.cc/api.php/provide/vod/", "priority": 20 },
   { "id": "zy360", "name": "360資源", "api": "https://360zy.com/api.php/provide/vod/", "priority": 21 },
-  { "id": "uku", "name": "U酷資源", "api": "https://api.ukuapi88.com/api.php/provide/vod/", "priority": 22 },
+  { "id": "uku", "name": "U酷資源", "api": "https://api.ukuapi88.com/api.php/provide/vod/", "priority": 99, "has_ads": true },
   { "id": "niuniu", "name": "牛牛資源", "api": "https://api.niuniuzy.me/api.php/provide/vod/", "priority": 23 }
 ]
