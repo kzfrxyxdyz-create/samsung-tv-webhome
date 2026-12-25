@@ -12,21 +12,36 @@ rm -rf /tmp/build /tmp/out
 mkdir -p /tmp/build /tmp/out
 cp -r /work/tizen-app/* /tmp/build/
 
-PROFILE="dev"
 if [ -f /work/certs/author.p12 ] && [ -f /work/certs/distributor.p12 ]; then
   echo "偵測到自訂三星憑證，使用 SamsungProfile 簽章..."
-  PW="${CERT_PASSWORD:-123456}"
-  tizen security-profiles remove -n SamsungProfile 2>/dev/null || true
-  tizen security-profiles add -n SamsungProfile \
-    -a /work/certs/author.p12 -p "$PW" \
-    -d /work/certs/distributor.p12 -dp "$PW"
-  PROFILE="SamsungProfile"
+  PW="${CERT_PASSWORD:-}"
+  if [ -z "$PW" ] && [ -f /work/certs/.cert_password ]; then
+    PW=$(tr -d '\r\n' < /work/certs/.cert_password)
+  fi
+  if [ -z "$PW" ]; then
+    echo "[ERROR] 未提供憑證密碼（CERT_PASSWORD 或 certs/.cert_password）"
+    exit 2
+  fi
+  mkdir -p /home/developer/tizen-studio-data/profile
+  cat > /home/developer/tizen-studio-data/profile/profiles.xml <<EOF
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<profiles active="SamsungProfile" version="3.1">
+<profile name="SamsungProfile">
+<profileitem ca="/work/scripts/ca/vd_tizen_dev_author_ca.cer" distributor="0" key="/work/certs/author.p12" password="" rootca=""/>
+<profileitem ca="/work/scripts/ca/vd_tizen_dev_public2.crt" distributor="1" key="/work/certs/distributor.p12" password="" rootca=""/>
+<profileitem ca="" distributor="2" key="" password="" rootca=""/>
+</profile>
+</profiles>
+EOF
+  (sleep 1; printf '%s\n' "$PW"; sleep 0.5; printf 'N\n'; sleep 0.5; printf '%s\n' "$PW"; sleep 0.5; printf 'N\n') \
+    | script -qec "tizen package -t wgt -s SamsungProfile -o /tmp/out -- /tmp/build" /dev/null
+  PKG_RC=$?
 else
   echo "未找到自訂三星憑證，使用映像檔內建 dev 測試憑證簽章..."
+  tizen package -t wgt -s dev -o /tmp/out -- /tmp/build
+  PKG_RC=$?
 fi
 
-tizen package -t wgt -s "$PROFILE" -o /tmp/out -- /tmp/build
-PKG_RC=$?
 if [ $PKG_RC -ne 0 ] || ! ls /tmp/out/*.wgt >/dev/null 2>&1; then
   echo "[ERROR] 打包簽章失敗 (exit $PKG_RC)"
   exit 2

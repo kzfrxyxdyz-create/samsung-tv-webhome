@@ -25,6 +25,12 @@ if (-not $probe.TcpTestSucceeded) {
     exit 4
 }
 
+# Auto-read saved certificate password if not explicitly passed
+$PwFile = Join-Path $RootDir "certs\.cert_password"
+if (-not $CertPassword -and (Test-Path $PwFile)) {
+    $CertPassword = (Get-Content $PwFile -Raw).Trim()
+}
+
 # Normalize helper script to LF before executing in Linux container
 $ShPath = Join-Path $PSScriptRoot "docker-deploy.sh"
 $ShContent = [IO.File]::ReadAllText($ShPath) -replace "`r`n", "`n"

@@ -26,6 +26,12 @@ if (-not $docker) {
     exit 0
 }
 
+# Auto-read saved certificate password if not explicitly passed
+$PwFile = Join-Path $RootDir "certs\.cert_password"
+if (-not $CertPassword -and (Test-Path $PwFile)) {
+    $CertPassword = (Get-Content $PwFile -Raw).Trim()
+}
+
 # 3. Sign .wgt via LF-normalized helper script inside Docker
 $ShPath = Join-Path $PSScriptRoot "docker-deploy.sh"
 $ShContent = [IO.File]::ReadAllText($ShPath) -replace "`r`n", "`n"
