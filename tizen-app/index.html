@@ -191,13 +191,18 @@
             </div>
         </div>
 
+        <div id="player-scrub-hud" class="player-scrub-hud" style="display:none;">
+            <div id="scrub-hud-delta" class="scrub-hud-delta">⏩ +00:10</div>
+            <div id="scrub-hud-time" class="scrub-hud-time">00:00 / 00:00</div>
+        </div>
+
         <div id="player-osd" class="player-osd">
             <div class="osd-top">
                 <div>
                     <div id="osd-title" class="osd-title">影片標題</div>
                     <div id="osd-subtitle" class="osd-subtitle">線路名稱 · 第 1 集</div>
                 </div>
-                <div class="osd-hint">返回鍵：退出播放　確定鍵：暫停／繼續　左右鍵：快轉／倒退</div>
+                <div class="osd-hint">左右鍵：快轉／倒退（連按加速）　確定鍵：暫停／繼續　下鍵：工具列　返回鍵：退出</div>
             </div>
             <div class="osd-bottom">
                 <div class="progress-wrap">
@@ -207,7 +212,7 @@
                     </div>
                     <span id="osd-time-total" class="time-text">00:00</span>
                 </div>
-                <div class="osd-controls">
+                <div id="osd-controls" class="osd-controls">
                     <button id="ctrl-prev" class="btn btn-osd focusable">⏮ 上一集</button>
                     <button id="ctrl-rew" class="btn btn-osd focusable">⏪ -15秒</button>
                     <button id="ctrl-toggle" class="btn btn-primary btn-osd focusable">⏸ 暫停</button>

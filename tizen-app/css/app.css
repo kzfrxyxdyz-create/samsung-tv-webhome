@@ -977,10 +977,43 @@ button, input {
     border-radius: 999px;
 }
 
+.player-scrub-hud {
+    position: absolute;
+    top: 46%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(10, 14, 22, 0.90);
+    border: 2px solid var(--accent);
+    border-radius: 20px;
+    padding: 22px 44px;
+    text-align: center;
+    z-index: 535;
+    pointer-events: none;
+}
+
+.scrub-hud-delta {
+    font-size: 40px;
+    font-weight: 800;
+    color: var(--accent);
+    margin-bottom: 6px;
+}
+
+.scrub-hud-time {
+    font-size: 26px;
+    font-weight: 700;
+    color: #f8fafc;
+    font-variant-numeric: tabular-nums;
+}
+
 .osd-controls {
     display: flex;
     gap: 14px;
     justify-content: center;
+    opacity: 0.45;
+}
+
+.osd-controls.toolbar-active {
+    opacity: 1;
 }
 
 .btn-osd {

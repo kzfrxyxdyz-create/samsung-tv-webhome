@@ -1,4 +1,4 @@
-/* WebHomeTV Lite — Tizen AVPlay Engine with HTML5 <video> fallback */
+/* WebHomeTV Lite v2 — Tizen AVPlay Engine with Instant Virtual Scrubbing */
 (function (window) {
     'use strict';
 
@@ -16,7 +16,15 @@
         url: '',
         callbacks: {},
         watchdog: null,
-        html5Bound: false
+        html5Bound: false,
+        // Instant virtual scrubbing state (prevents AVPlay HLS buffer lock)
+        scrubbing: false,
+        scrubTargetMs: 0,
+        scrubBaseMs: 0,
+        scrubSteps: 0,
+        scrubLastDir: 0,
+        scrubCommitTimer: null,
+        ignoreTimeUntil: 0
     };
 
     function clearWatchdog() {
@@ -24,6 +32,16 @@
             clearTimeout(state.watchdog);
             state.watchdog = null;
         }
+    }
+
+    function clearScrub() {
+        if (state.scrubCommitTimer) {
+            clearTimeout(state.scrubCommitTimer);
+            state.scrubCommitTimer = null;
+        }
+        state.scrubbing = false;
+        state.scrubSteps = 0;
+        state.scrubLastDir = 0;
     }
 
     function startWatchdog() {
@@ -53,6 +71,7 @@
             if (state.callbacks.onStateChange) state.callbacks.onStateChange(false);
         });
         videoEl.addEventListener('timeupdate', function () {
+            if (state.scrubbing || Date.now() < state.ignoreTimeUntil) return;
             state.currentMs = Math.floor((videoEl.currentTime || 0) * 1000);
             state.durationMs = isFinite(videoEl.duration) ? Math.floor(videoEl.duration * 1000) : 0;
             if (state.callbacks.onTimeUpdate) state.callbacks.onTimeUpdate(state.currentMs, state.durationMs);
@@ -75,6 +94,7 @@
         state.callbacks = callbacks || {};
         state.currentMs = 0;
         state.durationMs = 0;
+        state.ignoreTimeUntil = 0;
 
         var avObj = document.getElementById('av-player');
         var videoEl = document.getElementById('html5-player');
@@ -99,7 +119,7 @@
                 } catch (e) {}
                 try {
                     avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 3);
-                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 5);
+                    avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 4);
                 } catch (e) {}
 
                 avplay.setListener({
@@ -115,19 +135,25 @@
                     },
                     oncurrentplaytime: function (currentTimeMs) {
                         clearWatchdog();
+                        if (state.scrubbing || Date.now() < state.ignoreTimeUntil) return;
                         state.currentMs = currentTimeMs || 0;
-                        try { state.durationMs = avplay.getDuration() || 0; } catch (e) {}
+                        try {
+                            var d = avplay.getDuration();
+                            if (d && d > 0) state.durationMs = d;
+                        } catch (e) {}
                         if (state.callbacks.onTimeUpdate) {
                             state.callbacks.onTimeUpdate(state.currentMs, state.durationMs);
                         }
                     },
                     onstreamcompleted: function () {
                         clearWatchdog();
+                        clearScrub();
                         state.isPlaying = false;
                         if (state.callbacks.onEnded) state.callbacks.onEnded();
                     },
                     onerror: function (errType) {
                         clearWatchdog();
+                        clearScrub();
                         state.isPlaying = false;
                         if (state.callbacks.onError) {
                             state.callbacks.onError('播放器錯誤：' + String(errType || '未知錯誤'));
@@ -140,6 +166,7 @@
                     try { state.durationMs = avplay.getDuration() || 0; } catch (e) {}
                     if (resumeSec && resumeSec > 5 && (!state.durationMs || resumeSec * 1000 < state.durationMs - 10000)) {
                         try { avplay.seekTo(Math.floor(resumeSec * 1000)); } catch (e) {}
+                        state.currentMs = Math.floor(resumeSec * 1000);
                     }
                     try {
                         avplay.play();
@@ -164,7 +191,7 @@
             return;
         }
 
-        // Desktop HTML5 fallback (for preview/testing outside TV)
+        // Desktop HTML5 fallback
         state.mode = 'html5';
         if (avObj) avObj.style.display = 'none';
         if (videoEl) {
@@ -217,14 +244,25 @@
     }
 
     function seekTo(ms) {
-        var target = Math.max(0, ms);
+        var target = Math.max(0, Math.floor(ms));
         if (state.durationMs > 0) {
             target = Math.min(target, Math.max(0, state.durationMs - 2000));
         }
+        state.currentMs = target;
+        state.ignoreTimeUntil = Date.now() + 1400;
+
         if (state.mode === 'avplay' && hasAVPlay()) {
             try {
-                window.webapis.avplay.seekTo(Math.floor(target));
-                state.currentMs = Math.floor(target);
+                var avplay = window.webapis.avplay;
+                try {
+                    avplay.seekTo(target, function () {
+                        state.ignoreTimeUntil = 0;
+                    }, function () {
+                        state.ignoreTimeUntil = 0;
+                    });
+                } catch (e1) {
+                    avplay.seekTo(target);
+                }
             } catch (e) {}
             return;
         }
@@ -232,17 +270,70 @@
             var v = document.getElementById('html5-player');
             if (v) {
                 try { v.currentTime = target / 1000; } catch (e) {}
-                state.currentMs = Math.floor(target);
             }
         }
     }
 
+    /**
+     * Instant virtual scrubbing with smart acceleration & debounced single commit.
+     * Lets users press/hold Left or Right freely even while AVPlay is buffering,
+     * then executes ONE single seekTo() directly to the chosen timestamp.
+     */
+    function scrubStep(dir) {
+        if (!state.scrubbing) {
+            state.scrubbing = true;
+            state.scrubBaseMs = state.currentMs;
+            state.scrubTargetMs = state.currentMs;
+            state.scrubSteps = 0;
+            state.scrubLastDir = dir;
+        }
+        if (dir !== state.scrubLastDir) {
+            state.scrubSteps = 0;
+            state.scrubLastDir = dir;
+        }
+        state.scrubSteps++;
+
+        var stepSec = 10;
+        if (state.scrubSteps >= 8) stepSec = 60;
+        else if (state.scrubSteps >= 4) stepSec = 30;
+
+        var nextMs = state.scrubTargetMs + dir * stepSec * 1000;
+        nextMs = Math.max(0, nextMs);
+        if (state.durationMs > 0) {
+            nextMs = Math.min(nextMs, Math.max(0, state.durationMs - 2000));
+        }
+        state.scrubTargetMs = nextMs;
+        state.currentMs = nextMs;
+
+        var deltaSec = Math.round((state.scrubTargetMs - state.scrubBaseMs) / 1000);
+        if (state.callbacks.onScrubUpdate) {
+            state.callbacks.onScrubUpdate(state.scrubTargetMs, state.durationMs, deltaSec);
+        }
+
+        if (state.scrubCommitTimer) clearTimeout(state.scrubCommitTimer);
+        state.scrubCommitTimer = setTimeout(function () {
+            commitScrubNow();
+        }, 650);
+    }
+
+    function commitScrubNow() {
+        if (!state.scrubbing) return false;
+        var target = state.scrubTargetMs;
+        clearScrub();
+        if (state.callbacks.onScrubCommit) {
+            state.callbacks.onScrubCommit(target, state.durationMs);
+        }
+        seekTo(target);
+        return true;
+    }
+
     function jumpBy(deltaSec) {
-        seekTo(state.currentMs + deltaSec * 1000);
+        scrubStep(deltaSec >= 0 ? 1 : -1);
     }
 
     function stop() {
         clearWatchdog();
+        clearScrub();
         state.isPlaying = false;
         if (hasAVPlay()) {
             try { window.webapis.avplay.stop(); } catch (e) {}
@@ -269,6 +360,8 @@
         stop: stop,
         togglePlayPause: togglePlayPause,
         seekTo: seekTo,
+        scrubStep: scrubStep,
+        commitScrubNow: commitScrubNow,
         jumpBy: jumpBy,
         formatTime: formatTime,
         getState: function () { return state; },

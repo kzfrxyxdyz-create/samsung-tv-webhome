@@ -79,6 +79,8 @@
         lastSavedSec: -1,
         osdTimer: null,
         osdVisible: true,
+        playerToolbarMode: false,
+        scrubHudTimer: null,
         backExitArmed: false,
         backExitTimer: null,
         toastTimer: null,
@@ -1011,17 +1013,68 @@
     }
 
     /* ---------------- PLAYER ---------------- */
+    function updateProgressBarUI(curMs, durMs) {
+        $('osd-time-cur').textContent = Player.formatTime(curMs);
+        $('osd-time-total').textContent = Player.formatTime(durMs);
+        var pct = durMs > 0 ? Math.min(100, (curMs / durMs) * 100) : 0;
+        $('osd-progress-fill').style.width = pct + '%';
+    }
+
+    function flashCenterHud(topText, subText, autoHideMs) {
+        $('scrub-hud-delta').textContent = topText;
+        $('scrub-hud-time').textContent = subText || '';
+        $('player-scrub-hud').style.display = 'block';
+        clearTimeout(appState.scrubHudTimer);
+        if (autoHideMs !== 0) {
+            appState.scrubHudTimer = setTimeout(function () {
+                $('player-scrub-hud').style.display = 'none';
+            }, autoHideMs || 1100);
+        }
+    }
+
+    function setToolbarMode(enabled) {
+        appState.playerToolbarMode = !!enabled;
+        var controls = $('osd-controls');
+        if (controls) controls.classList.toggle('toolbar-active', appState.playerToolbarMode);
+        if (appState.playerToolbarMode) {
+            showOsd(true);
+            Nav.setFocus($('ctrl-toggle'), false);
+        } else {
+            Nav.clearFocusVisual();
+        }
+    }
+
     function showOsd(autoHide) {
         appState.osdVisible = true;
         $('player-osd').classList.remove('hidden');
         clearTimeout(appState.osdTimer);
         if (autoHide !== false) {
             appState.osdTimer = setTimeout(function () {
-                if (Player.getState().isPlaying && $('player-error').style.display === 'none') {
+                if (Player.getState().isPlaying && $('player-error').style.display === 'none' && !Player.getState().scrubbing) {
                     appState.osdVisible = false;
                     $('player-osd').classList.add('hidden');
+                    setToolbarMode(false);
                 }
-            }, 5000);
+            }, 4500);
+        }
+    }
+
+    function formatDeltaSec(sec) {
+        var sign = sec >= 0 ? '+' : '-';
+        return sign + Player.formatTime(Math.abs(sec) * 1000);
+    }
+
+    function handleDirectPlayPause() {
+        if (Player.commitScrubNow()) {
+            return;
+        }
+        var nowPlaying = Player.togglePlayPause();
+        var st = Player.getState();
+        flashCenterHud(nowPlaying ? '▶ 繼續播放' : '⏸ 已暫停', Player.formatTime(st.currentMs) + ' / ' + Player.formatTime(st.durationMs), nowPlaying ? 900 : 0);
+        if (!nowPlaying) {
+            showOsd(false);
+        } else {
+            showOsd(true);
         }
     }
 
@@ -1036,17 +1089,17 @@
 
         $('player-view').style.display = 'block';
         $('player-error').style.display = 'none';
+        $('player-scrub-hud').style.display = 'none';
         $('player-spinner').style.display = 'flex';
         $('player-spinner-text').textContent = '正在連線 ' + (detail.source_name || '') + '…';
         $('osd-title').textContent = detail.title;
         $('osd-subtitle').textContent = (detail.source_name || '') + ' · ' + ep.name;
         $('ctrl-toggle').textContent = '⏸ 暫停';
-        $('osd-time-cur').textContent = '00:00';
-        $('osd-time-total').textContent = '00:00';
-        $('osd-progress-fill').style.width = '0%';
+        updateProgressBarUI(0, 0);
 
+        // Start in direct-control mode: Left/Right immediately scrubs, Enter immediately pauses!
+        setToolbarMode(false);
         showOsd(true);
-        Nav.setFocus($('ctrl-toggle'), false);
 
         Config.saveHistoryItem({
             title: detail.title,
@@ -1073,13 +1126,30 @@
             },
             onStateChange: function (isPlaying) {
                 $('ctrl-toggle').textContent = isPlaying ? '⏸ 暫停' : '▶ 播放';
-                showOsd(isPlaying);
+                if (isPlaying) {
+                    $('player-scrub-hud').style.display = 'none';
+                    showOsd(true);
+                } else {
+                    showOsd(false);
+                }
+            },
+            onScrubUpdate: function (targetMs, durMs, deltaSec) {
+                updateProgressBarUI(targetMs, durMs);
+                showOsd(false);
+                var icon = deltaSec >= 0 ? '⏩ ' : '⏪ ';
+                flashCenterHud(
+                    icon + formatDeltaSec(deltaSec),
+                    Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs),
+                    0
+                );
+            },
+            onScrubCommit: function (targetMs, durMs) {
+                updateProgressBarUI(targetMs, durMs);
+                flashCenterHud('⏭ 跳轉中…', Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs), 1200);
+                showOsd(true);
             },
             onTimeUpdate: function (curMs, durMs) {
-                $('osd-time-cur').textContent = Player.formatTime(curMs);
-                $('osd-time-total').textContent = Player.formatTime(durMs);
-                var pct = durMs > 0 ? Math.min(100, (curMs / durMs) * 100) : 0;
-                $('osd-progress-fill').style.width = pct + '%';
+                updateProgressBarUI(curMs, durMs);
 
                 var sec = Math.floor(curMs / 1000);
                 if (sec > 5 && Math.abs(sec - appState.lastSavedSec) >= 5) {
@@ -1108,9 +1178,11 @@
             },
             onError: function (msg) {
                 $('player-spinner').style.display = 'none';
+                $('player-scrub-hud').style.display = 'none';
                 $('player-error-msg').textContent = msg;
                 $('player-error').style.display = 'block';
                 showOsd(false);
+                setToolbarMode(true);
                 Nav.setFocus($('player-failover-btn'), false);
             }
         });
@@ -1140,9 +1212,12 @@
 
     function closePlayer() {
         clearTimeout(appState.osdTimer);
+        clearTimeout(appState.scrubHudTimer);
+        setToolbarMode(false);
         Player.stop();
         $('player-view').style.display = 'none';
         $('player-error').style.display = 'none';
+        $('player-scrub-hud').style.display = 'none';
         if (appState.detailItem) {
             renderDetailUI(appState.detailItem, false);
         }
@@ -1252,9 +1327,9 @@
 
         $('detail-back-btn').addEventListener('click', closeDetail);
 
-        $('ctrl-toggle').addEventListener('click', function () { Player.togglePlayPause(); });
-        $('ctrl-rew').addEventListener('click', function () { Player.jumpBy(-15); showOsd(true); });
-        $('ctrl-fwd').addEventListener('click', function () { Player.jumpBy(15); showOsd(true); });
+        $('ctrl-toggle').addEventListener('click', function () { handleDirectPlayPause(); });
+        $('ctrl-rew').addEventListener('click', function () { Player.scrubStep(-1); });
+        $('ctrl-fwd').addEventListener('click', function () { Player.scrubStep(1); });
         $('ctrl-prev').addEventListener('click', function () {
             if (appState.playerEpIndex > 0) startPlayback(appState.playerEpIndex - 1, 0);
             else showToast('已經是第 1 集了');
@@ -1276,29 +1351,60 @@
     function initNav() {
         Nav.init({
             onUserActivity: function () {
-                if ($('player-view').style.display !== 'none') {
+                if ($('player-view').style.display !== 'none' && appState.playerToolbarMode) {
                     showOsd(true);
                 }
             },
             onArrowOverride: function (dir) {
-                if ($('player-view').style.display !== 'none' && $('player-error').style.display === 'none') {
-                    if (!appState.osdVisible && (dir === 'left' || dir === 'right')) {
-                        Player.jumpBy(dir === 'right' ? 15 : -15);
+                var playerVisible = $('player-view').style.display !== 'none';
+                var hasErr = $('player-error').style.display !== 'none';
+                if (!playerVisible || hasErr) return false;
+
+                if (!appState.playerToolbarMode) {
+                    if (dir === 'left' || dir === 'right') {
+                        Player.scrubStep(dir === 'right' ? 1 : -1);
+                        return true;
+                    }
+                    if (dir === 'down') {
+                        setToolbarMode(true);
+                        return true;
+                    }
+                    if (dir === 'up') {
+                        showOsd(true);
+                        return true;
+                    }
+                } else {
+                    if (dir === 'up') {
+                        setToolbarMode(false);
                         showOsd(true);
                         return true;
                     }
                 }
                 return false;
             },
+            onEnterOverride: function () {
+                var playerVisible = $('player-view').style.display !== 'none';
+                var hasErr = $('player-error').style.display !== 'none';
+                if (!playerVisible || hasErr) return false;
+                if (!appState.playerToolbarMode) {
+                    handleDirectPlayPause();
+                    return true;
+                }
+                return false;
+            },
             onMedia: function (code) {
                 if ($('player-view').style.display === 'none') return;
-                if (code === 10252 || code === 415 || code === 19) Player.togglePlayPause();
+                if (code === 10252 || code === 415 || code === 19) handleDirectPlayPause();
                 if (code === 413) closePlayer();
-                if (code === 417) { Player.jumpBy(15); showOsd(true); }
-                if (code === 412) { Player.jumpBy(-15); showOsd(true); }
+                if (code === 417) Player.scrubStep(1);
+                if (code === 412) Player.scrubStep(-1);
             },
             onBack: function () {
                 if ($('player-view').style.display !== 'none') {
+                    if (appState.playerToolbarMode && $('player-error').style.display === 'none') {
+                        setToolbarMode(false);
+                        return;
+                    }
                     closePlayer();
                     return;
                 }

@@ -7,7 +7,8 @@
         onBack: function () {},
         onMedia: function () {},
         onUserActivity: function () {},
-        onArrowOverride: null
+        onArrowOverride: null,
+        onEnterOverride: null
     };
 
     function registerTvKeys() {
@@ -246,12 +247,17 @@
         if (next) setFocus(next);
     }
 
+    function clearFocusVisual() {
+        if (currentEl) {
+            currentEl.classList.remove('focused');
+            currentEl = null;
+        }
+    }
+
     function handleKeyDown(ev) {
         var code = ev.keyCode;
         var activeTag = document.activeElement ? document.activeElement.tagName : '';
         var isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
-
-        handlers.onUserActivity();
 
         if (code === 10009 || code === 27 || (code === 8 && !isTyping)) {
             ev.preventDefault();
@@ -288,6 +294,7 @@
                 return;
             }
 
+            handlers.onUserActivity();
             var ov = getOverlayMode();
             if (ov.mode === 'overlay') {
                 moveOverlay(ov.root, dir);
@@ -299,6 +306,10 @@
 
         if (code === 13) {
             ev.preventDefault();
+            if (handlers.onEnterOverride && handlers.onEnterOverride()) {
+                return;
+            }
+            handlers.onUserActivity();
             if (currentEl) {
                 if (currentEl.tagName === 'INPUT') {
                     currentEl.focus();
@@ -315,6 +326,7 @@
             if (opts.onMedia) handlers.onMedia = opts.onMedia;
             if (opts.onUserActivity) handlers.onUserActivity = opts.onUserActivity;
             if (opts.onArrowOverride) handlers.onArrowOverride = opts.onArrowOverride;
+            if (opts.onEnterOverride) handlers.onEnterOverride = opts.onEnterOverride;
         }
         registerTvKeys();
         document.addEventListener('keydown', handleKeyDown);
@@ -331,6 +343,7 @@
     window.WHTVNav = {
         init: init,
         setFocus: setFocus,
+        clearFocusVisual: clearFocusVisual,
         getCurrent: function () { return currentEl; },
         focusFirstIn: focusFirstIn,
         exitApp: exitApp
