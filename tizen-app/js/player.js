@@ -433,9 +433,13 @@
         var directStartSec = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec) : -1;
 
         var hls = new window.Hls({
-            // Infuse-style Continuous Read-Ahead Memory Cache (240s / 4-min forward + 30s backward, capped safely at 90MB RAM)
-            maxBufferLength: 240,
-            maxMaxBufferLength: 260,
+            // Infuse-style Read-Ahead Memory Cache:
+            // - maxBufferLength: 30s baseline floor (never overrides the 90MB byte cap on high-bitrate 5.8Mbps streams)
+            // - maxMaxBufferLength: 240s (4-min ceiling reached automatically on typical 2.5-3.0Mbps 1080P streams via realBitrate)
+            // - maxBufferSize: 90MB strict RAM shield (~123s on 5.84Mbps Tianya, preventing 32-bit Tizen QuotaExceededError)
+            // - backBufferLength: 30s backward window
+            maxBufferLength: 30,
+            maxMaxBufferLength: 240,
             maxBufferSize: 90 * 1000 * 1000,
             backBufferLength: 30,
             startPosition: directStartSec,

@@ -502,6 +502,12 @@ runTest('Bug 8: app.css has 0 GPU-laggy blur filters & player.js releases AVPlay
     assert.strictEqual(savedSec, 185, 'Leaving app must persist latest playback timestamp');
     var tailCalls = pEnv.avCalls.slice(-2).map(function (c) { return c[0]; });
     assert.deepStrictEqual(tailCalls, ['stop', 'close'], 'Leaving app must immediately stop() and close() AVPlay RAM buffer');
+
+    // Guardrail: Hls.js maxBufferLength must remain a low baseline (30s) so maxBufferSize (90MB) truly caps high-bitrate streams
+    var playerJs = fs.readFileSync(path.join(APP_DIR, 'js', 'player.js'), 'utf8');
+    assert.ok(/maxBufferLength\s*:\s*30\b/.test(playerJs), 'maxBufferLength must stay 30s so 90MB maxBufferSize shield protects high-bitrate streams');
+    assert.ok(/maxMaxBufferLength\s*:\s*240\b/.test(playerJs), 'maxMaxBufferLength must allow 240s (4-min) read-ahead on normal bitrates');
+    assert.ok(/backBufferLength\s*:\s*30\b/.test(playerJs), 'backBufferLength must cap backward retention at 30s');
 });
 
 // ---------------------------------------------------------------------------
