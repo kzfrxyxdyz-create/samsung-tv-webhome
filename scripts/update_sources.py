@@ -307,7 +307,7 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
     cn_dramas = collect_from_sources(pool, ("内地剧", "內地劇", "大陆剧", "大陸劇", "国产剧", "國產劇"), 12)
     kr_dramas = collect_from_sources(pool, ("韩剧", "韓劇", "韩国剧", "韓國劇"), 8)
     jp_dramas = collect_from_sources(pool, ("日剧", "日劇", "日本剧", "日本劇"), 8)
-    tw_dramas = collect_from_sources(pool, ("台湾剧", "台灣劇"), 8)
+    tw_dramas = collect_from_sources(pool, ("台湾剧", "台灣劇", "台剧", "台劇"), 8)
     hk_dramas = collect_from_sources(pool, ("香港剧", "香港劇", "港澳剧", "港澳劇"), 8)
     us_dramas = collect_from_sources(pool, ("欧美剧", "歐美劇"), 12)
     anime = collect_from_sources(pool, ("日本动漫", "日本動漫", "动漫", "動漫", "动画片", "動畫片"), 12)

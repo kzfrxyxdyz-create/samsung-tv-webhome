@@ -327,88 +327,126 @@
         return null;
     }
 
-    function resolveBrowseCategoryId(source, filter) {
+    function collectLeafIds(source, listOfSpecs) {
+        var ids = [];
+        for (var i = 0; i < listOfSpecs.length; i++) {
+            var spec = listOfSpecs[i];
+            var found = findCategoryIdByKeywords(source, spec[0], spec[1]);
+            if (found !== null && ids.indexOf(found) === -1) {
+                ids.push(found);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Resolve user filters strictly to MacCMS v10 LEAF category IDs!
+     * Top-level parent IDs (电视剧 / 电影 / 动漫 / 综艺) are virtual folders
+     * that return total=0 on most MacCMS resource sites.
+     */
+    function resolveBrowseCategoryIds(source, filter) {
         var t = filter.type;
         var r = filter.region;
         var g = filter.genre;
 
-        // 1. Most specific combinations first (matches Taiwan naming cleanly)
-        if (t === 'tv' || t === 'all') {
-            if (r === 'tw') return findCategoryIdByKeywords(source, ['台湾剧', '台灣劇'], ['台湾', '台灣']);
-            if (r === 'kr') return findCategoryIdByKeywords(source, ['韩剧', '韓劇', '韩国剧', '韓國劇'], ['韩剧', '韓劇', '韩国剧']);
-            if (r === 'jp') return findCategoryIdByKeywords(source, ['日剧', '日劇', '日本剧', '日本劇'], ['日剧', '日劇', '日本剧']);
-            if (r === 'cn') return findCategoryIdByKeywords(source, ['内地剧', '內地劇', '大陆剧', '大陸劇', '国产剧', '國產劇'], ['内地剧', '大陆剧', '国产剧']);
-            if (r === 'hk') return findCategoryIdByKeywords(source, ['香港剧', '香港劇', '港澳剧', '港澳劇'], ['香港', '港澳']);
-            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美剧', '歐美劇'], ['欧美剧', '歐美劇']);
-            if (r === 'th') return findCategoryIdByKeywords(source, ['泰剧', '泰劇', '马泰剧', '馬泰劇'], ['泰剧', '马泰']);
+        // 1. TV Dramas
+        if (t === 'tv' || (t === 'all' && r !== 'all')) {
+            if (r === 'tw') return collectLeafIds(source, [[['台湾剧', '台灣劇', '台剧', '台劇'], ['台湾剧', '台灣劇', '台剧', '台劇']]]);
+            if (r === 'kr') return collectLeafIds(source, [[['韩剧', '韓劇', '韩国剧', '韓國劇'], ['韩剧', '韓劇', '韩国剧']]]);
+            if (r === 'jp') return collectLeafIds(source, [[['日剧', '日劇', '日本剧', '日本劇'], ['日剧', '日劇', '日本剧']]]);
+            if (r === 'cn') return collectLeafIds(source, [[['内地剧', '內地劇', '大陆剧', '大陸劇', '国产剧', '國產劇'], ['内地剧', '大陆剧', '国产剧']]]);
+            if (r === 'hk') return collectLeafIds(source, [[['香港剧', '香港劇', '港澳剧', '港澳劇', '港剧', '港劇'], ['香港剧', '港澳剧', '港剧']]]);
+            if (r === 'us') return collectLeafIds(source, [[['欧美剧', '歐美劇'], ['欧美剧', '歐美劇']]]);
+            if (r === 'th') return collectLeafIds(source, [[['泰剧', '泰劇', '马泰剧', '馬泰劇'], ['泰剧', '马泰']]]);
+            return collectLeafIds(source, [
+                [['内地剧', '內地劇', '大陆剧', '大陸劇', '国产剧', '國產劇'], []],
+                [['韩剧', '韓劇', '韩国剧', '韓國劇'], []],
+                [['欧美剧', '歐美劇'], []],
+                [['台湾剧', '台灣劇', '台剧', '台劇'], []],
+                [['日剧', '日劇', '日本剧', '日本劇'], []]
+            ]).slice(0, 4);
         }
 
+        // 2. Movies
         if (t === 'movie') {
-            if (g === 'action') return findCategoryIdByKeywords(source, ['动作片', '動作片'], ['动作', '動作']);
-            if (g === 'comedy') return findCategoryIdByKeywords(source, ['喜剧片', '喜劇片'], ['喜剧', '喜劇']);
-            if (g === 'romance') return findCategoryIdByKeywords(source, ['爱情片', '愛情片'], ['爱情', '愛情']);
-            if (g === 'scifi') return findCategoryIdByKeywords(source, ['科幻片'], ['科幻']);
-            if (g === 'horror') return findCategoryIdByKeywords(source, ['恐怖片', '惊悚片'], ['恐怖', '惊悚']);
-            if (g === 'drama') return findCategoryIdByKeywords(source, ['剧情片', '劇情片'], ['剧情', '劇情']);
-            if (g === 'war') return findCategoryIdByKeywords(source, ['战争片', '戰爭片'], ['战争', '戰爭']);
-            if (g === 'crime') return findCategoryIdByKeywords(source, ['犯罪片'], ['犯罪']);
-            if (g === 'mystery') return findCategoryIdByKeywords(source, ['悬疑片', '懸疑片'], ['悬疑', '懸疑']);
-            if (g === 'fantasy') return findCategoryIdByKeywords(source, ['奇幻片'], ['奇幻']);
-            return findCategoryIdByKeywords(source, ['电影', '電影'], ['电影', '電影']);
+            if (g === 'action') return collectLeafIds(source, [[['动作片', '動作片'], ['动作片', '動作片']]]);
+            if (g === 'comedy') return collectLeafIds(source, [[['喜剧片', '喜劇片'], ['喜剧片', '喜劇片']]]);
+            if (g === 'romance') return collectLeafIds(source, [[['爱情片', '愛情片'], ['爱情片', '愛情片']]]);
+            if (g === 'scifi') return collectLeafIds(source, [[['科幻片'], ['科幻片']]]);
+            if (g === 'horror') return collectLeafIds(source, [[['恐怖片', '惊悚片'], ['恐怖片', '惊悚片']]]);
+            if (g === 'drama') return collectLeafIds(source, [[['剧情片', '劇情片'], ['剧情片', '劇情片']]]);
+            if (g === 'war') return collectLeafIds(source, [[['战争片', '戰爭片'], ['战争片', '戰爭片']]]);
+            if (g === 'crime') return collectLeafIds(source, [[['犯罪片'], ['犯罪片']]]);
+            if (g === 'mystery') return collectLeafIds(source, [[['悬疑片', '懸疑片'], ['悬疑片', '懸疑片']]]);
+            if (g === 'fantasy') return collectLeafIds(source, [[['奇幻片'], ['奇幻片']]]);
+            return collectLeafIds(source, [
+                [['动作片', '動作片'], []],
+                [['剧情片', '劇情片'], []],
+                [['喜剧片', '喜劇片'], []],
+                [['科幻片'], []]
+            ]);
         }
 
+        // 3. Anime
         if (t === 'anime') {
-            if (r === 'jp') return findCategoryIdByKeywords(source, ['日本动漫', '日本動漫', '日韩动漫'], ['日本动漫', '日韩动漫']);
-            if (r === 'cn') return findCategoryIdByKeywords(source, ['国产动漫', '國產動漫', '中国动漫', '中國動漫'], ['国产动漫', '中国动漫']);
-            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美动漫', '歐美動漫'], ['欧美动漫']);
-            return findCategoryIdByKeywords(source, ['动漫', '動漫', '日本动漫', '动画片'], ['动漫', '動漫']);
+            if (r === 'jp') return collectLeafIds(source, [[['日本动漫', '日本動漫', '日韩动漫'], ['日本动漫', '日韩动漫']]]);
+            if (r === 'cn') return collectLeafIds(source, [[['中国动漫', '中國動漫', '国产动漫', '國產動漫'], ['中国动漫', '国产动漫']]]);
+            if (r === 'us') return collectLeafIds(source, [[['欧美动漫', '歐美動漫'], ['欧美动漫']]]);
+            return collectLeafIds(source, [
+                [['日本动漫', '日本動漫', '日韩动漫'], []],
+                [['中国动漫', '中國動漫', '国产动漫', '國產動漫'], []],
+                [['欧美动漫', '歐美動漫'], []],
+                [['动画片', '動畫片', '动漫电影'], []]
+            ]).slice(0, 3);
         }
 
+        // 4. Variety Shows
         if (t === 'variety') {
-            if (r === 'cn') return findCategoryIdByKeywords(source, ['大陆综艺', '大陸綜藝'], ['大陆综艺']);
-            if (r === 'kr' || r === 'jp') return findCategoryIdByKeywords(source, ['日韩综艺', '日韓綜藝'], ['日韩综艺']);
-            if (r === 'tw' || r === 'hk') return findCategoryIdByKeywords(source, ['港台综艺', '港台綜藝'], ['港台综艺']);
-            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美综艺', '歐美綜藝'], ['欧美综艺']);
-            return findCategoryIdByKeywords(source, ['综艺', '綜藝', '综艺片'], ['综艺', '綜藝']);
+            if (r === 'cn') return collectLeafIds(source, [[['大陆综艺', '大陸綜藝'], ['大陆综艺']]]);
+            if (r === 'kr' || r === 'jp') return collectLeafIds(source, [[['日韩综艺', '日韓綜藝'], ['日韩综艺']]]);
+            if (r === 'tw' || r === 'hk') return collectLeafIds(source, [[['港台综艺', '港台綜藝'], ['港台综艺']]]);
+            if (r === 'us') return collectLeafIds(source, [[['欧美综艺', '歐美綜藝'], ['欧美综艺']]]);
+            return collectLeafIds(source, [
+                [['大陆综艺', '大陸綜藝'], []],
+                [['日韩综艺', '日韓綜藝'], []],
+                [['港台综艺', '港台綜藝'], []]
+            ]);
         }
 
+        // 5. Documentary (already a leaf on MacCMS)
         if (t === 'doc') {
-            return findCategoryIdByKeywords(source, ['纪录片', '紀錄片', '记录片', '記錄片'], ['纪录', '记录', '紀錄']);
+            return collectLeafIds(source, [[['纪录片', '紀錄片', '记录片', '記錄片'], ['纪录', '记录', '紀錄']]]);
         }
 
-        if (t === 'tv') {
-            return findCategoryIdByKeywords(source, ['电视剧', '電視劇', '连续剧', '連續劇'], ['剧', '劇']);
-        }
-
-        // Fallback when type=all & region=all & genre selected
+        // 6. All types + specific genre -> search movie leaf category for that genre
         if (g !== 'all') {
             var gObj = FILTER_GENRES.filter(function (x) { return x.key === g; })[0];
             if (gObj && gObj.kw) {
-                var cid = findCategoryIdByKeywords(source, [], gObj.kw);
-                if (cid !== null) return cid;
+                var gid = findCategoryIdByKeywords(source, [], gObj.kw);
+                if (gid !== null) return [gid];
             }
         }
-        return null;
+
+        return [null];
     }
 
     function pickBestSourceForFilter(filter) {
         var current = getSourceById(filter.sourceId);
-        if (current && (filter.type === 'all' && filter.region === 'all' && filter.genre === 'all')) {
-            return { source: current, catId: null };
+        if (current && filter.type === 'all' && filter.region === 'all' && filter.genre === 'all') {
+            return { source: current, catIds: [null] };
         }
         if (current) {
-            var curCat = resolveBrowseCategoryId(current, filter);
-            if (curCat !== null) return { source: current, catId: curCat };
+            var curCats = resolveBrowseCategoryIds(current, filter);
+            if (curCats.length > 0 && curCats[0] !== null) return { source: current, catIds: curCats };
         }
-        // Auto-fallback to fastest healthy source that actually has that category!
         for (var i = 0; i < Math.min(appState.sources.length, 10); i++) {
             var cand = appState.sources[i];
-            var candCat = resolveBrowseCategoryId(cand, filter);
-            if (candCat !== null) {
-                return { source: cand, catId: candCat };
+            var candCats = resolveBrowseCategoryIds(cand, filter);
+            if (candCats.length > 0 && candCats[0] !== null) {
+                return { source: cand, catIds: candCats };
             }
         }
-        return { source: current || appState.sources[0], catId: null };
+        return { source: current || appState.sources[0], catIds: [null] };
     }
 
     function matchesClientFilter(item, filter) {
@@ -519,13 +557,28 @@
         }
     }
 
+    function interleaveLists(lists) {
+        var out = [];
+        var maxLen = 0;
+        var i, j;
+        for (i = 0; i < lists.length; i++) {
+            if (lists[i].length > maxLen) maxLen = lists[i].length;
+        }
+        for (j = 0; j < maxLen; j++) {
+            for (i = 0; i < lists.length; i++) {
+                if (j < lists[i].length) out.push(lists[i][j]);
+            }
+        }
+        return out;
+    }
+
     function loadBrowse(reset) {
         if (!appState.sources.length) return;
         var token = ++appState.browseToken;
         var f = appState.browseFilter;
         var picked = pickBestSourceForFilter(f);
         var src = picked.source;
-        var catId = picked.catId;
+        var catIds = (picked.catIds && picked.catIds.length) ? picked.catIds : [null];
 
         if (src && src.id !== f.sourceId) {
             f.sourceId = src.id;
@@ -539,28 +592,48 @@
             grid.innerHTML = '';
         }
 
+        var seenIds = {};
+        appState.browseItems.forEach(function (x) { seenIds[x.source_id + ':' + x.vod_id] = true; });
+
         var hasClientRefine = (f.year !== 'all') ||
             (f.region !== 'all' && (f.type === 'movie' || f.type === 'doc')) ||
             (f.genre !== 'all' && f.type !== 'movie');
-        var maxPagesPerBatch = hasClientRefine ? 4 : 1;
+        var maxPagesPerBatch = hasClientRefine ? 3 : 1;
         var pagesFetched = 0;
         var addedCount = 0;
 
         var typeLabel = (FILTER_TYPES.filter(function (x) { return x.key === f.type; })[0] || {}).label || '';
         var regionLabel = (FILTER_REGIONS.filter(function (x) { return x.key === f.region; })[0] || {}).label || '';
+        var genreLabel = (FILTER_GENRES.filter(function (x) { return x.key === f.genre; })[0] || {}).label || '';
         var yearLabel = (FILTER_YEARS.filter(function (x) { return x.key === f.year; })[0] || {}).label || '';
 
-        $('browse-summary').textContent = '正在載入「' + src.name + '」' + [typeLabel, regionLabel !== '全部' ? regionLabel : '', yearLabel !== '全部' ? yearLabel : ''].filter(Boolean).join(' · ') + '…';
+        $('browse-summary').textContent = '正在載入「' + src.name + '」' + [typeLabel, regionLabel !== '全部' ? regionLabel : '', genreLabel !== '全部' ? genreLabel : '', yearLabel !== '全部' ? yearLabel : ''].filter(Boolean).join(' · ') + '…';
 
         function fetchNextBatchPage() {
             if (token !== appState.browseToken) return Promise.resolve();
-            return Api.fetchVodList(src, { pg: appState.browsePage, t: catId || '' }).then(function (res) {
+            var pg = appState.browsePage;
+            var jobs = catIds.map(function (cid) {
+                return Api.fetchVodList(src, { pg: pg, t: cid !== null ? cid : '' }).catch(function () {
+                    return { page: pg, pagecount: 1, items: [] };
+                });
+            });
+
+            return Promise.all(jobs).then(function (responses) {
                 if (token !== appState.browseToken) return;
-                appState.browsePageCount = res.pagecount || 1;
+                var maxPgCount = 1;
+                var lists = responses.map(function (r) {
+                    if ((r.pagecount || 1) > maxPgCount) maxPgCount = r.pagecount || 1;
+                    return r.items || [];
+                });
+                appState.browsePageCount = maxPgCount;
                 pagesFetched++;
 
-                res.items.forEach(function (item) {
+                var combined = interleaveLists(lists);
+                combined.forEach(function (item) {
+                    var key = item.source_id + ':' + item.vod_id;
+                    if (seenIds[key]) return;
                     if (matchesClientFilter(item, f)) {
+                        seenIds[key] = true;
                         appState.browseItems.push(item);
                         grid.appendChild(createPosterCard(item, { showSource: false }));
                         addedCount++;
@@ -574,7 +647,7 @@
 
                 $('browse-summary').textContent =
                     src.name + ' · 已顯示 ' + appState.browseItems.length + ' 部' +
-                    (hasClientRefine ? '（已依篩選條件自動翻閱 ' + pagesFetched + ' 頁）' : '') +
+                    (hasClientRefine && pagesFetched > 1 ? '（已自動翻閱 ' + pagesFetched + ' 頁）' : '') +
                     ' · 第 ' + Math.min(appState.browsePage - 1, appState.browsePageCount) + '/' + appState.browsePageCount + ' 頁';
                 $('browse-load-more').style.display = appState.browsePage <= appState.browsePageCount ? 'inline-flex' : 'none';
 
