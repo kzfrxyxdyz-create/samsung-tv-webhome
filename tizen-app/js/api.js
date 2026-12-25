@@ -21,8 +21,45 @@
             .trim();
     }
 
-    function fetchJson(url, timeoutMs) {
+    function toTrad(str) {
+        if (!str) return '';
+        if (window.WHTVZhConv && typeof window.WHTVZhConv.toTraditional === 'function') {
+            return window.WHTVZhConv.toTraditional(str);
+        }
+        return String(str);
+    }
+
+    function createAbortController() {
+        if (typeof window.AbortController === 'function') {
+            return new window.AbortController();
+        }
+        var listeners = [];
+        var signal = {
+            aborted: false,
+            addEventListener: function (ev, fn) {
+                if (ev === 'abort' && typeof fn === 'function') listeners.push(fn);
+            }
+        };
+        return {
+            signal: signal,
+            abort: function () {
+                if (signal.aborted) return;
+                signal.aborted = true;
+                for (var i = 0; i < listeners.length; i++) {
+                    try { listeners[i](); } catch (e) {}
+                }
+            }
+        };
+    }
+
+    function fetchRawText(url, timeoutMs, signal) {
         return new Promise(function (resolve, reject) {
+            if (signal && signal.aborted) {
+                var preErr = new Error('已取消請求');
+                preErr.name = 'AbortError';
+                reject(preErr);
+                return;
+            }
             var xhr = new XMLHttpRequest();
             var settled = false;
             var timer = setTimeout(function () {
@@ -32,17 +69,24 @@
                 reject(new Error('連線逾時'));
             }, timeoutMs || 8000);
 
+            if (signal && typeof signal.addEventListener === 'function') {
+                signal.addEventListener('abort', function () {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    try { xhr.abort(); } catch (e) {}
+                    var abErr = new Error('已取消請求');
+                    abErr.name = 'AbortError';
+                    reject(abErr);
+                });
+            }
+
             xhr.onreadystatechange = function () {
                 if (xhr.readyState !== 4 || settled) return;
                 settled = true;
                 clearTimeout(timer);
                 if (xhr.status >= 200 && xhr.status < 300) {
-                    try {
-                        var data = JSON.parse(xhr.responseText);
-                        resolve(data);
-                    } catch (err) {
-                        reject(new Error('JSON 解析失敗'));
-                    }
+                    resolve(xhr.responseText);
                 } else {
                     reject(new Error('HTTP ' + xhr.status));
                 }
@@ -64,6 +108,16 @@
                     clearTimeout(timer);
                     reject(err);
                 }
+            }
+        });
+    }
+
+    function fetchJson(url, timeoutMs, signal) {
+        return fetchRawText(url, timeoutMs, signal).then(function (text) {
+            try {
+                return JSON.parse(text);
+            } catch (err) {
+                throw new Error('JSON 解析失敗');
             }
         });
     }
@@ -96,7 +150,7 @@
                 var name = sepIdx !== -1 ? raw.slice(0, sepIdx).trim() : ('第 ' + (eps.length + 1) + ' 集');
                 var link = sepIdx !== -1 ? raw.slice(sepIdx + 1).trim() : raw;
                 if ((link.indexOf('http://') === 0 || link.indexOf('https://') === 0) && link.toLowerCase().indexOf('.m3u8') !== -1) {
-                    eps.push({ name: name || ('第 ' + (eps.length + 1) + ' 集'), url: link });
+                    eps.push({ name: toTrad(name) || ('第 ' + (eps.length + 1) + ' 集'), url: link });
                 }
             }
             if (eps.length > 0) {
@@ -120,18 +174,18 @@
         var pic = String(item.vod_pic || '').trim();
         if (pic.indexOf('http://') !== 0 && pic.indexOf('https://') !== 0) pic = '';
         return {
-            title: title,
+            title: toTrad(title),
             pic: pic,
-            remarks: stripHtml(item.vod_remarks),
+            remarks: toTrad(stripHtml(item.vod_remarks)),
             year: stripHtml(item.vod_year),
-            area: stripHtml(item.vod_area),
+            area: toTrad(stripHtml(item.vod_area)),
             score: score,
-            type_name: typeName,
-            actor: stripHtml(item.vod_actor),
-            director: stripHtml(item.vod_director),
-            blurb: stripHtml(item.vod_blurb || item.vod_content),
+            type_name: toTrad(typeName),
+            actor: toTrad(stripHtml(item.vod_actor)),
+            director: toTrad(stripHtml(item.vod_director)),
+            blurb: toTrad(stripHtml(item.vod_blurb || item.vod_content)),
             source_id: source ? source.id : '',
-            source_name: source ? source.name : '',
+            source_name: source ? toTrad(source.name) : '',
             source_latency: source ? source.latency_ms : 0,
             vod_id: String(item.vod_id || ''),
             vod_play_from: item.vod_play_from || '',
@@ -162,9 +216,9 @@
         });
     }
 
-    function fetchVodDetail(source, vodId) {
+    function fetchVodDetail(source, vodId, signal) {
         var url = appendQuery(source.api, { ac: 'detail', ids: vodId });
-        return fetchJson(url, 8000).then(function (data) {
+        return fetchJson(url, 8000, signal).then(function (data) {
             var list = Array.isArray(data.list) ? data.list : [];
             if (!list.length) throw new Error('找不到影片詳情');
             var norm = normalizeVod(list[0], source);
@@ -188,8 +242,7 @@
         });
     }
 
-    function searchAllSources(sources, keyword, maxSources, onProgress) {
-        var targets = (sources || []).slice(0, maxSources || 8);
+    function runSearchPass(targets, queryWord, onProgress) {
         var concurrency = 4;
         var index = 0;
         var results = [];
@@ -197,11 +250,11 @@
         function next() {
             if (index >= targets.length) return Promise.resolve();
             var src = targets[index++];
-            return searchSingleSource(src, keyword, 6000).then(function (items) {
+            return searchSingleSource(src, queryWord, 6000).then(function (items) {
                 if (items.length > 0) {
                     results = results.concat(items);
                 }
-                if (onProgress) onProgress(results.slice(), index, targets.length);
+                if (onProgress) onProgress(results.slice(), index, targets.length, queryWord);
                 return next();
             });
         }
@@ -213,6 +266,27 @@
         }
         return Promise.all(workers).then(function () {
             return results;
+        });
+    }
+
+    /**
+     * Amendment 4 Anti-Rate-Limit Search:
+     * - Converts Traditional / Taiwan alias query to Simplified for a SINGLE primary pass.
+     * - Only runs a second fallback pass with raw keyword if primary returns 0 hits!
+     */
+    function searchAllSources(sources, keyword, maxSources, onProgress) {
+        var targets = (sources || []).slice(0, maxSources || 8);
+        var plan = (window.WHTVZhConv && typeof window.WHTVZhConv.buildSearchPlan === 'function')
+            ? window.WHTVZhConv.buildSearchPlan(keyword)
+            : { primary: String(keyword || '').trim(), fallback: null, converted: false };
+
+        if (!plan.primary) return Promise.resolve([]);
+
+        return runSearchPass(targets, plan.primary, onProgress).then(function (primaryResults) {
+            if (primaryResults.length > 0 || !plan.fallback || plan.fallback === plan.primary) {
+                return primaryResults;
+            }
+            return runSearchPass(targets, plan.fallback, onProgress);
         });
     }
 
@@ -236,7 +310,9 @@
     }
 
     window.WHTVApi = {
+        fetchRawText: fetchRawText,
         fetchJson: fetchJson,
+        createAbortController: createAbortController,
         parseM3u8Episodes: parseM3u8Episodes,
         fetchVodList: fetchVodList,
         fetchVodDetail: fetchVodDetail,

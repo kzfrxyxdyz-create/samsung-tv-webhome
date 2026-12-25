@@ -7,6 +7,7 @@
         onBack: function () {},
         onMedia: function () {},
         onUserActivity: function () {},
+        onFocusChange: null,
         onArrowOverride: null,
         onArrowUpOverride: null,
         onEnterOverride: null
@@ -94,6 +95,9 @@
         currentEl.classList.add('focused');
         if (shouldScroll !== false) {
             ensureVisible(el);
+        }
+        if (handlers.onFocusChange) {
+            try { handlers.onFocusChange(currentEl); } catch (e) {}
         }
     }
 
@@ -253,6 +257,9 @@
             currentEl.classList.remove('focused');
             currentEl = null;
         }
+        if (handlers.onFocusChange) {
+            try { handlers.onFocusChange(null); } catch (e) {}
+        }
     }
 
     function handleKeyDown(ev) {
@@ -336,6 +343,7 @@
             if (opts.onBack) handlers.onBack = opts.onBack;
             if (opts.onMedia) handlers.onMedia = opts.onMedia;
             if (opts.onUserActivity) handlers.onUserActivity = opts.onUserActivity;
+            if (opts.onFocusChange) handlers.onFocusChange = opts.onFocusChange;
             if (opts.onArrowOverride) handlers.onArrowOverride = opts.onArrowOverride;
             if (opts.onArrowUpOverride) handlers.onArrowUpOverride = opts.onArrowUpOverride;
             if (opts.onEnterOverride) handlers.onEnterOverride = opts.onEnterOverride;

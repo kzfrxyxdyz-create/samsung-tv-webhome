@@ -6,6 +6,47 @@
     var Api = window.WHTVApi;
     var Player = window.WHTVPlayer;
     var Nav = window.WHTVNav;
+    var ZhConv = window.WHTVZhConv;
+    var Aggregator = window.WHTVAggregator;
+    var M3u8Cleaner = window.WHTVM3u8Cleaner;
+
+    function toTrad(str) {
+        if (!str) return '';
+        return (ZhConv && typeof ZhConv.toTraditional === 'function')
+            ? ZhConv.toTraditional(str)
+            : String(str);
+    }
+
+    function ensureTradVodItem(it) {
+        if (!it) return it;
+        if (it.title) it.title = toTrad(it.title);
+        if (it.remarks) it.remarks = toTrad(it.remarks);
+        if (it.area) it.area = toTrad(it.area);
+        if (it.type_name) it.type_name = toTrad(it.type_name);
+        if (it.blurb) it.blurb = toTrad(it.blurb);
+        if (it.actor) it.actor = toTrad(it.actor);
+        if (it.director) it.director = toTrad(it.director);
+        if (it.source_name) it.source_name = toTrad(it.source_name);
+        return it;
+    }
+
+    function ensureTradHomeData(home) {
+        if (!home || typeof home !== 'object') return home;
+        if (home.hero) ensureTradVodItem(home.hero);
+        if (Array.isArray(home.heroes)) {
+            for (var i = 0; i < home.heroes.length; i++) ensureTradVodItem(home.heroes[i]);
+        }
+        if (Array.isArray(home.sections)) {
+            for (var s = 0; s < home.sections.length; s++) {
+                var sec = home.sections[s];
+                if (sec && sec.title) sec.title = toTrad(sec.title);
+                if (sec && Array.isArray(sec.items)) {
+                    for (var j = 0; j < sec.items.length; j++) ensureTradVodItem(sec.items[j]);
+                }
+            }
+        }
+        return home;
+    }
 
     // MyRenren-inspired clean Taiwan filter matrix definitions
     var FILTER_TYPES = [
@@ -89,6 +130,7 @@
         outroCountdownTimer: null,
         outroCountdownSec: 0,
         outroDismissedForEp: -1,
+        nextEpPrewarmedFor: -1,
         failoverState: {
             triedKeys: {},
             sameSourceRetries: 0,
@@ -105,6 +147,75 @@
         prevFocusBeforeDetail: null,
         prevFocusBeforePlayer: null
     };
+
+    // Amendment 2: 550ms Debounced + AbortController Poster Focus Pre-Warm (strict concurrency cap = 1)
+    var POSTER_PREWARM_DELAY_MS = 550;
+    var MAX_PREWARM_CACHE = 24;
+    var prewarmState = {
+        timer: null,
+        abortCtrl: null,
+        activeKey: '',
+        cache: {},
+        order: []
+    };
+
+    function putPrewarmCache(key, detail) {
+        if (!key || !detail) return;
+        if (!prewarmState.cache[key]) {
+            prewarmState.order.push(key);
+            while (prewarmState.order.length > MAX_PREWARM_CACHE) {
+                var oldest = prewarmState.order.shift();
+                delete prewarmState.cache[oldest];
+            }
+        }
+        prewarmState.cache[key] = detail;
+    }
+
+    function cancelPosterPrewarm() {
+        if (prewarmState.timer) {
+            clearTimeout(prewarmState.timer);
+            prewarmState.timer = null;
+        }
+        if (prewarmState.abortCtrl) {
+            try { prewarmState.abortCtrl.abort(); } catch (e) {}
+            prewarmState.abortCtrl = null;
+        }
+        prewarmState.activeKey = '';
+    }
+
+    function handleFocusPrewarm(el) {
+        // Immediately cancel any pending timer and abort any in-flight request when focus moves!
+        cancelPosterPrewarm();
+        if (!el || !el._vodItem) return;
+        if ($('player-view').style.display !== 'none' || $('detail-modal').style.display !== 'none') return;
+        var item = el._vodItem;
+        if (!item.source_id || !item.vod_id) return;
+        if (item.episodes && item.episodes.length > 0) return;
+        var key = item.source_id + ':' + item.vod_id;
+        if (prewarmState.cache[key]) return;
+
+        prewarmState.timer = setTimeout(function () {
+            prewarmState.timer = null;
+            if (Nav.getCurrent() !== el) return;
+            var src = getSourceById(item.source_id);
+            if (!src) return;
+            var ctrl = Api.createAbortController();
+            prewarmState.abortCtrl = ctrl;
+            prewarmState.activeKey = key;
+            Api.fetchVodDetail(src, item.vod_id, ctrl.signal).then(function (detail) {
+                if (prewarmState.abortCtrl === ctrl) {
+                    prewarmState.abortCtrl = null;
+                    prewarmState.activeKey = '';
+                }
+                putPrewarmCache(key, detail);
+            }).catch(function () {
+                if (prewarmState.abortCtrl === ctrl) {
+                    prewarmState.abortCtrl = null;
+                    prewarmState.activeKey = '';
+                }
+            });
+        }, POSTER_PREWARM_DELAY_MS);
+    }
 
     function $(id) { return document.getElementById(id); }
 
@@ -143,6 +254,7 @@
         opts = opts || {};
         var btn = document.createElement('button');
         btn.className = 'poster-card focusable';
+        btn._vodItem = item;
 
         var imgWrap = document.createElement('div');
         imgWrap.className = 'poster-img-wrap';
@@ -170,10 +282,12 @@
             imgWrap.appendChild(topBadge);
         }
 
-        if (opts.showSource && item.source_name) {
+        if (opts.showSource && (item.source_name || item.source_count > 1)) {
             var leftBadge = document.createElement('div');
             leftBadge.className = 'card-badge-left';
-            leftBadge.textContent = item.source_name;
+            leftBadge.textContent = (item.source_count && item.source_count > 1)
+                ? ((item.source_name ? item.source_name + ' · ' : '') + '共 ' + item.source_count + ' 線')
+                : item.source_name;
             imgWrap.appendChild(leftBadge);
         }
 
@@ -695,9 +809,11 @@
     function formatSourceBadge(srcObjOrId) {
         var s = (typeof srcObjOrId === 'string') ? getSourceById(srcObjOrId) : srcObjOrId;
         if (!s) return '';
-        var parts = [s.name];
+        var parts = [toTrad(s.name)];
         if (s.quality_label) parts.push(s.quality_label);
+        if (s.measured_mbps && s.measured_mbps > 0) parts.push(s.measured_mbps.toFixed(1) + 'M');
         if (s.has_ads || s.id === 'uku') parts.push('備援');
+        else if (s.ad_clean) parts.push('無插播');
         else if (s.is_overseas) parts.push('海外');
         else if (s.cdn_country === 'CN') parts.push('內地');
         return parts.join(' · ');
@@ -888,12 +1004,13 @@
             });
         }
         titles.forEach(function (kw) {
+            var disp = toTrad(kw);
             var btn = document.createElement('button');
             btn.className = 'pill-btn focusable';
-            btn.textContent = kw;
+            btn.textContent = disp;
             btn.onclick = function () {
-                $('search-input').value = kw;
-                runSearch(kw);
+                $('search-input').value = disp;
+                runSearch(disp);
             };
             hotWrap.appendChild(btn);
         });
@@ -905,12 +1022,13 @@
         if (recent.length > 0) {
             recentWrap.style.display = 'block';
             recent.forEach(function (kw) {
+                var dispR = toTrad(kw);
                 var btn = document.createElement('button');
                 btn.className = 'pill-btn focusable';
-                btn.textContent = kw;
+                btn.textContent = dispR;
                 btn.onclick = function () {
-                    $('search-input').value = kw;
-                    runSearch(kw);
+                    $('search-input').value = dispR;
+                    runSearch(dispR);
                 };
                 recentChips.appendChild(btn);
             });
@@ -929,24 +1047,34 @@
             showToast('目前沒有可用片源');
             return;
         }
-        Config.addRecentSearch(kw);
+        Config.addRecentSearch(toTrad(kw));
         renderSearchChips();
 
         var grid = $('search-results');
         grid.innerHTML = '';
-        $('search-status').textContent = '正在多源搜尋「' + kw + '」…';
+        var dispKw = toTrad(kw);
+        $('search-status').textContent = '正在多源搜尋「' + dispKw + '」…';
 
-        Api.searchAllSources(appState.sources, kw, 6, function (partial, done, total) {
-            $('search-status').textContent = '已搜尋 ' + done + '/' + total + ' 條線路，找到 ' + partial.length + ' 筆結果…';
+        function renderAggregatedCards(rawList) {
+            var cards = (Aggregator && typeof Aggregator.aggregateVodItems === 'function')
+                ? Aggregator.aggregateVodItems(rawList, getSourceScore, ZhConv, kw)
+                : rawList;
             grid.innerHTML = '';
-            partial.slice(0, 36).forEach(function (item) {
-                grid.appendChild(createPosterCard(item, { showSource: true }));
+            cards.slice(0, 36).forEach(function (card) {
+                grid.appendChild(createPosterCard(card, { showSource: true }));
             });
+            return cards;
+        }
+
+        Api.searchAllSources(appState.sources, kw, 8, function (partial, done, total) {
+            var cards = renderAggregatedCards(partial);
+            $('search-status').textContent = '已搜尋 ' + done + '/' + total + ' 條線路，合併為 ' + cards.length + ' 部作品（共 ' + partial.length + ' 條片源）…';
         }).then(function (all) {
             if (!all.length) {
-                $('search-status').textContent = '找不到「' + kw + '」相關影片，建議換簡體片名或縮短關鍵字再試一次。';
+                $('search-status').textContent = '找不到「' + dispKw + '」相關影片，建議縮短關鍵字再試一次。';
             } else {
-                $('search-status').textContent = '搜尋完成：共找到 ' + all.length + ' 筆結果';
+                var finalCards = renderAggregatedCards(all);
+                $('search-status').textContent = '搜尋完成：共 ' + finalCards.length + ' 部作品（已自動從 ' + all.length + ' 條線路單卡聚合，點擊即可切換線路）';
             }
         });
     }
@@ -1008,12 +1136,14 @@
             var cdMin = Config.getCooldownRemainMin(src.id);
             lat.className = 'latency-pill' + ((ms < 0 || cdMin > 0) ? ' bad' : (ms > 1000 ? ' warn' : ''));
             var qTag = src.quality_label ? (' · ' + src.quality_label) : '';
+            var mbpsTag = (src.measured_mbps && src.measured_mbps > 0) ? (' · ' + src.measured_mbps.toFixed(2) + 'Mbps') : '';
             var regTag = src.is_overseas ? (' · 海外(' + (src.cdn_country || '外網') + ')') : (src.cdn_country === 'CN' ? ' · 內地' : '');
+            var adTag = (src.has_ads || src.id === 'uku') ? ' · 含廣告備援' : (src.ad_clean ? ' · 無插播✓' : (src.ad_splices ? (' · 插播×' + src.ad_splices) : ''));
             var tsTag = src.ts_ok ? ' · 切片✓' : '';
             if (cdMin > 0) {
                 lat.textContent = '冷卻中 ' + cdMin + '分' + qTag;
             } else {
-                lat.textContent = ms < 0 ? '連線失敗' : (ms + 'ms' + qTag + regTag + tsTag);
+                lat.textContent = ms < 0 ? '連線失敗' : (ms + 'ms' + qTag + mbpsTag + regTag + adTag + tsTag);
             }
             top.appendChild(name);
             top.appendChild(lat);
@@ -1148,17 +1278,33 @@
     }
 
     function searchAlternatesFor(item, maxSources) {
-        return Api.searchAllSources(appState.sources, item.title, maxSources || 5).then(function (matches) {
-            var targetTitle = (item.title || '').toLowerCase().trim();
+        var targetAggKey = (Aggregator && typeof Aggregator.buildAggregationKey === 'function')
+            ? Aggregator.buildAggregationKey(item, ZhConv)
+            : '';
+        var targetCanon = (ZhConv && typeof ZhConv.canonicalTitleKey === 'function')
+            ? ZhConv.canonicalTitleKey(item.title || '')
+            : (item.title || '').toLowerCase().trim();
+
+        return Api.searchAllSources(appState.sources, item.title, maxSources || 6).then(function (matches) {
             var filtered = matches.filter(function (m) {
-                var mt = (m.title || '').toLowerCase().trim();
-                return mt === targetTitle || mt.indexOf(targetTitle) !== -1 || targetTitle.indexOf(mt) !== -1;
+                if (targetAggKey && Aggregator) {
+                    var mKey = Aggregator.buildAggregationKey(m, ZhConv);
+                    if (mKey === targetAggKey) return true;
+                    // Never cross-merge different seasons or movie vs series!
+                    var tParts = targetAggKey.split('::');
+                    var mParts = mKey.split('::');
+                    if (tParts[1] !== mParts[1] || tParts[2] !== mParts[2]) return false;
+                }
+                var mc = (ZhConv && typeof ZhConv.canonicalTitleKey === 'function')
+                    ? ZhConv.canonicalTitleKey(m.title || '')
+                    : (m.title || '').toLowerCase().trim();
+                return mc === targetCanon || mc.indexOf(targetCanon) !== -1 || targetCanon.indexOf(mc) !== -1;
             });
             filtered.sort(function (a, b) {
-                var aExact = (a.title || '').toLowerCase().trim() === targetTitle ? 0 : 1;
-                var bExact = (b.title || '').toLowerCase().trim() === targetTitle ? 0 : 1;
+                var aExact = (targetAggKey && Aggregator && Aggregator.buildAggregationKey(a, ZhConv) === targetAggKey) ? 0 : 1;
+                var bExact = (targetAggKey && Aggregator && Aggregator.buildAggregationKey(b, ZhConv) === targetAggKey) ? 0 : 1;
                 if (aExact !== bExact) return aExact - bExact;
-                // Strictly Quality-First + Overseas-CDN-First!
+                // Strictly Quality-First + 0-Ad + Overseas-CDN-First!
                 return getSourceScore(b.source_id) - getSourceScore(a.source_id);
             });
             // Merge without losing current item if already loaded
@@ -1182,11 +1328,15 @@
 
     function openDetail(item, autoPlay, preferredEpIndex, preferredPosSec) {
         if (!item) return;
+        cancelPosterPrewarm();
         clearTimeout(appState.detailSearchTimer);
         appState.prevFocusBeforeDetail = Nav.getCurrent();
-        appState.detailAlternates = [];
+        appState.detailAlternates = (Array.isArray(item.groupedSources) && item.groupedSources.length > 0)
+            ? item.groupedSources.slice()
+            : [];
         $('detail-modal').style.display = 'block';
         $('detail-modal').scrollTop = 0;
+        ensureTradVodItem(item);
         $('detail-title').textContent = item.title || '載入中…';
         var dPoster = $('detail-poster');
         if (item.pic && item.pic.indexOf('doubanio.com') === -1) {
@@ -1204,17 +1354,31 @@
 
         if (item.episodes && item.episodes.length > 0) {
             renderDetailUI(item, autoPlay, preferredEpIndex, preferredPosSec);
-            appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(item); }, 350);
+            if (appState.detailAlternates.length <= 1) {
+                appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(item); }, 350);
+            }
             return;
         }
 
         if (item.source_id && item.vod_id) {
+            var prewarmKey = item.source_id + ':' + item.vod_id;
+            var cachedDetail = prewarmState.cache[prewarmKey];
+            if (cachedDetail && cachedDetail.episodes && cachedDetail.episodes.length > 0) {
+                renderDetailUI(cachedDetail, autoPlay, preferredEpIndex, preferredPosSec);
+                if (appState.detailAlternates.length <= 1) {
+                    appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(cachedDetail); }, 350);
+                }
+                return;
+            }
             var src = getSourceById(item.source_id);
             if (src) {
                 Api.fetchVodDetail(src, item.vod_id).then(function (detail) {
+                    putPrewarmCache(prewarmKey, detail);
                     renderDetailUI(detail, autoPlay, preferredEpIndex, preferredPosSec);
                     // Defer background multi-source search so opening detail is instantaneous!
-                    appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(detail); }, 350);
+                    if (appState.detailAlternates.length <= 1) {
+                        appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(detail); }, 350);
+                    }
                 }).catch(function () {
                     searchAlternatesFor(item).then(function (alts) {
                         if (alts.length > 0) {
@@ -1580,6 +1744,7 @@
         clearTimeout(appState.failoverTimer);
         clearOutroCountdown(false);
         appState.outroDismissedForEp = -1;
+        appState.nextEpPrewarmedFor = -1;
         appState.playerEpIndex = epIdx;
         appState.lastSavedSec = -1;
         appState.failoverState.healthySinceMs = 0;
@@ -1617,106 +1782,148 @@
         // Save immediately (preserving resumeSec > 0 if resuming!)
         persistCurrentPlaybackProgress(startPos, 0);
 
-        Player.play(ep.url, startPos, {
-            introSkipSec: autoIntroSec,
-            onBufferingStart: function () {
-                $('player-spinner').style.display = 'flex';
-                $('player-spinner-text').textContent = '緩衝中…';
-            },
-            onBufferingProgress: function (pct) {
-                $('player-spinner-text').textContent = '緩衝中 ' + pct + '%';
-            },
-            onBufferingComplete: function () {
-                $('player-spinner').style.display = 'none';
-                if (!appState.playbackSuccessRecorded && appState.playbackStartAt > 0) {
-                    appState.playbackSuccessRecorded = true;
-                    Config.recordSourceSuccess(detail.source_id, Date.now() - appState.playbackStartAt);
-                    sortSourcesWithSpeedGuard();
-                }
-            },
-            onResolutionDetected: function (w, h) {
-                formatQualityBadge(w, h);
-            },
-            onIntroSkipped: function (sec) {
-                flashCenterHud('已自動跳過片頭', Player.formatTime(sec * 1000), 1400);
-            },
-            onResumed: function (targetMs, durMs) {
-                updateProgressBarUI(targetMs, durMs);
-                flashCenterHud('已自動續播', Player.formatTime(targetMs), 1300);
-            },
-            onBeforeUnloadSave: function (curMs, durMs) {
-                persistCurrentPlaybackProgress(Math.floor((curMs || 0) / 1000), Math.floor((durMs || 0) / 1000));
-            },
-            onStateChange: function (isPlaying) {
-                $('ctrl-toggle').textContent = isPlaying ? '⏸ 暫停' : '▶ 播放';
-                if (isPlaying) {
-                    $('player-scrub-hud').style.display = 'none';
-                    showOsd(true);
-                } else {
-                    showOsd(false);
-                }
-            },
-            onScrubUpdate: function (targetMs, durMs, deltaSec) {
-                updateProgressBarUI(targetMs, durMs);
-                showOsd(false);
-                var icon = deltaSec >= 0 ? '⏩ ' : '⏪ ';
-                flashCenterHud(
-                    icon + formatDeltaSec(deltaSec),
-                    Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs),
-                    0
-                );
-            },
-            onScrubCommit: function (targetMs, durMs) {
-                updateProgressBarUI(targetMs, durMs);
-                persistCurrentPlaybackProgress(Math.floor(targetMs / 1000), Math.floor((durMs || 0) / 1000));
-                flashCenterHud('⏭ 跳轉中…', Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs), 1200);
-                showOsd(true);
-            },
-            onTimeUpdate: function (curMs, durMs) {
-                updateProgressBarUI(curMs, durMs);
+        var playbackSessionToken = appState.playbackStartAt;
+        var srcObj = getSourceById(detail.source_id);
+        var streamPrepPromise = (M3u8Cleaner && typeof M3u8Cleaner.preparePlayableStream === 'function')
+            ? M3u8Cleaner.preparePlayableStream(ep.url, Api.fetchRawText, { source: srcObj, skipIfSourceClean: true })
+            : Promise.resolve({ playUrl: ep.url, usedLocalFile: false, removedSec: 0, originalUrl: ep.url });
 
-                // Reset retry allowance after 15s of healthy continuous playback
-                var now = Date.now();
-                if (!appState.failoverState.healthySinceMs) {
-                    appState.failoverState.healthySinceMs = now;
-                } else if (now - appState.failoverState.healthySinceMs > 15000) {
-                    appState.failoverState.sameSourceRetries = 0;
-                }
+        streamPrepPromise.then(function (prep) {
+            if ($('player-view').style.display === 'none' || appState.playbackStartAt !== playbackSessionToken) return;
+            launchAvPlayWithPrep(prep);
+        });
 
-                var sec = Math.floor(curMs / 1000);
-                var durSec = Math.floor((durMs || 0) / 1000);
-                if (sec > 3 && Math.abs(sec - appState.lastSavedSec) >= 5) {
-                    appState.lastSavedSec = sec;
-                    persistCurrentPlaybackProgress(sec, durSec);
-                }
+        function launchAvPlayWithPrep(prep) {
+            var usingLocalCleaned = !!(prep && prep.usedLocalFile);
+            var targetPlayUrl = (prep && prep.playUrl) ? prep.playUrl : ep.url;
 
-                // Smart auto-skip outro -> 5s countdown into next episode (multi-episode 20+ min dramas only)
-                if (isMultiEp &&
-                    appState.playerEpIndex + 1 < appState.detailEpisodes.length &&
-                    appState.outroDismissedForEp !== appState.playerEpIndex &&
-                    durSec >= 1200) {
-                    var liveSkip = Config.getSkipConfigForTitle(detail.title);
-                    if (liveSkip.enabled && liveSkip.autoNext && liveSkip.outroSec > 0) {
-                        var remain = durSec - sec;
-                        if (remain > 0 && remain <= liveSkip.outroSec && !appState.outroCountdownTimer) {
-                            startOutroCountdown(appState.playerEpIndex + 1);
+            Player.play(targetPlayUrl, startPos, {
+                introSkipSec: autoIntroSec,
+                onBufferingStart: function () {
+                    $('player-spinner').style.display = 'flex';
+                    $('player-spinner-text').textContent = '緩衝中…';
+                },
+                onBufferingProgress: function (pct) {
+                    $('player-spinner-text').textContent = '緩衝中 ' + pct + '%';
+                },
+                onBufferingComplete: function () {
+                    $('player-spinner').style.display = 'none';
+                    if (!appState.playbackSuccessRecorded && appState.playbackStartAt > 0) {
+                        appState.playbackSuccessRecorded = true;
+                        Config.recordSourceSuccess(detail.source_id, Date.now() - appState.playbackStartAt);
+                        sortSourcesWithSpeedGuard();
+                        if (usingLocalCleaned && prep.removedSec > 0) {
+                            showToast('已自動拔除 ' + Math.round(prep.removedSec) + ' 秒插播廣告', 2600);
                         }
                     }
+                },
+                onResolutionDetected: function (w, h) {
+                    formatQualityBadge(w, h);
+                },
+                onIntroSkipped: function (sec) {
+                    flashCenterHud('已自動跳過片頭', Player.formatTime(sec * 1000), 1400);
+                },
+                onResumed: function (targetMs, durMs) {
+                    updateProgressBarUI(targetMs, durMs);
+                    flashCenterHud('已自動續播', Player.formatTime(targetMs), 1300);
+                },
+                onBeforeUnloadSave: function (curMs, durMs) {
+                    persistCurrentPlaybackProgress(Math.floor((curMs || 0) / 1000), Math.floor((durMs || 0) / 1000));
+                },
+                onStateChange: function (isPlaying) {
+                    $('ctrl-toggle').textContent = isPlaying ? '⏸ 暫停' : '▶ 播放';
+                    if (isPlaying) {
+                        $('player-scrub-hud').style.display = 'none';
+                        showOsd(true);
+                    } else {
+                        showOsd(false);
+                    }
+                },
+                onScrubUpdate: function (targetMs, durMs, deltaSec) {
+                    updateProgressBarUI(targetMs, durMs);
+                    showOsd(false);
+                    var icon = deltaSec >= 0 ? '⏩ ' : '⏪ ';
+                    flashCenterHud(
+                        icon + formatDeltaSec(deltaSec),
+                        Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs),
+                        0
+                    );
+                },
+                onScrubCommit: function (targetMs, durMs) {
+                    updateProgressBarUI(targetMs, durMs);
+                    persistCurrentPlaybackProgress(Math.floor(targetMs / 1000), Math.floor((durMs || 0) / 1000));
+                    flashCenterHud('⏭ 跳轉中…', Player.formatTime(targetMs) + ' / ' + Player.formatTime(durMs), 1200);
+                    showOsd(true);
+                },
+                onTimeUpdate: function (curMs, durMs) {
+                    updateProgressBarUI(curMs, durMs);
+
+                    // Reset retry allowance after 15s of healthy continuous playback
+                    var now = Date.now();
+                    if (!appState.failoverState.healthySinceMs) {
+                        appState.failoverState.healthySinceMs = now;
+                    } else if (now - appState.failoverState.healthySinceMs > 15000) {
+                        appState.failoverState.sameSourceRetries = 0;
+                    }
+
+                    var sec = Math.floor(curMs / 1000);
+                    var durSec = Math.floor((durMs || 0) / 1000);
+                    if (sec > 3 && Math.abs(sec - appState.lastSavedSec) >= 5) {
+                        appState.lastSavedSec = sec;
+                        persistCurrentPlaybackProgress(sec, durSec);
+                    }
+
+                    // Amendment 2: Background pre-warm next episode's best high-bitrate source 60s before end
+                    if (isMultiEp &&
+                        appState.playerEpIndex + 1 < appState.detailEpisodes.length &&
+                        appState.nextEpPrewarmedFor !== appState.playerEpIndex &&
+                        durSec >= 180) {
+                        var preSkip = Config.getSkipConfigForTitle(detail.title);
+                        var preWindowSec = Math.max(60, (preSkip.enabled && preSkip.outroSec > 0 ? preSkip.outroSec + 15 : 60));
+                        var preRemain = durSec - sec;
+                        if (preRemain > 0 && preRemain <= preWindowSec) {
+                            appState.nextEpPrewarmedFor = appState.playerEpIndex;
+                            if (appState.detailAlternates.length <= 1) {
+                                searchAlternatesFor(detail, 6).catch(function () {});
+                            }
+                        }
+                    }
+
+                    // Smart auto-skip outro -> 5s countdown into next episode (multi-episode 20+ min dramas only)
+                    if (isMultiEp &&
+                        appState.playerEpIndex + 1 < appState.detailEpisodes.length &&
+                        appState.outroDismissedForEp !== appState.playerEpIndex &&
+                        durSec >= 1200) {
+                        var liveSkip = Config.getSkipConfigForTitle(detail.title);
+                        if (liveSkip.enabled && liveSkip.autoNext && liveSkip.outroSec > 0) {
+                            var remain = durSec - sec;
+                            if (remain > 0 && remain <= liveSkip.outroSec && !appState.outroCountdownTimer) {
+                                startOutroCountdown(appState.playerEpIndex + 1);
+                            }
+                        }
+                    }
+                },
+                onEnded: function () {
+                    if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) {
+                        showToast('正在為下一集自動挑選最佳畫質線路…');
+                        playNextEpisodeSmart(appState.playerEpIndex + 1);
+                    } else {
+                        showToast('已播放完畢');
+                        closePlayer();
+                    }
+                },
+                onError: function (errMsg) {
+                    // Amendment 3 Safety Guard: if Tizen 9.0 AVPlay sandbox rejects local wgt-private-tmp m3u8,
+                    // immediately disable local mode and play direct remote URL on hardware AVPlay (NEVER <video> soft-decode!).
+                    if (usingLocalCleaned && M3u8Cleaner) {
+                        M3u8Cleaner.disableLocalMode(errMsg);
+                        launchAvPlayWithPrep({ playUrl: ep.url, usedLocalFile: false, removedSec: 0, originalUrl: ep.url });
+                        return;
+                    }
+                    handleAutoPlaybackRecovery(epIdx);
                 }
-            },
-            onEnded: function () {
-                if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) {
-                    showToast('正在為下一集自動挑選最佳畫質線路…');
-                    playNextEpisodeSmart(appState.playerEpIndex + 1);
-                } else {
-                    showToast('已播放完畢');
-                    closePlayer();
-                }
-            },
-            onError: function () {
-                handleAutoPlaybackRecovery(epIdx);
-            }
-        });
+            });
+        }
     }
 
     function switchToNextAlternateSource() {
@@ -1776,7 +1983,7 @@
             updateFeedBadge();
         }
         if (!forceNetwork && cachedHome && cachedHome.sections) {
-            appState.homeData = cachedHome;
+            appState.homeData = ensureTradHomeData(cachedHome);
             renderHome();
         }
 
@@ -1795,8 +2002,8 @@
             }).catch(function () {}),
             Api.fetchJson(hUrl, 10000).then(function (data) {
                 if (data && Array.isArray(data.sections)) {
-                    appState.homeData = data;
-                    Config.setHomeCache(data);
+                    appState.homeData = ensureTradHomeData(data);
+                    Config.setHomeCache(appState.homeData);
                     if (appState.activeView === 'home') renderHome();
                 }
             }).catch(function () {})
@@ -1932,6 +2139,7 @@
 
     function initNav() {
         Nav.init({
+            onFocusChange: handleFocusPrewarm,
             onUserActivity: function () {
                 if ($('player-view').style.display !== 'none' && appState.playerToolbarMode) {
                     showOsd(true);
@@ -2038,10 +2246,10 @@
         loadFeeds(false).then(function () {
             if (!appState.homeData && appState.sources.length) {
                 Api.fetchVodList(appState.sources[0], { pg: 1 }).then(function (res) {
-                    appState.homeData = {
+                    appState.homeData = ensureTradHomeData({
                         hero: res.items[0] || null,
                         sections: [{ id: 'latest', title: '最新更新', items: res.items }]
-                    };
+                    });
                     renderHome();
                 });
             }

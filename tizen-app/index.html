@@ -93,8 +93,8 @@
         <!-- SEARCH VIEW -->
         <section id="view-search" class="view">
             <div class="section-header">
-                <h2>多源聚合搜尋</h2>
-                <span class="muted-text">同時搜尋多條健康線路，自動過濾無效與成人內容</span>
+                <h2>多源單卡聚合搜尋</h2>
+                <span class="muted-text">支援繁體與台灣譯名直搜，同名自動合併單一卡片，全介面繁體顯示</span>
             </div>
             <div class="search-bar-row">
                 <input id="search-input" type="text" class="search-input focusable" placeholder="按確定鍵輸入片名或演員（支援遙控器語音）" autocomplete="off">
@@ -248,6 +248,9 @@
     <div id="toast" class="toast" style="display:none;"></div>
 
     <!-- SCRIPTS -->
+    <script src="js/zh-conv.js"></script>
+    <script src="js/aggregator.js"></script>
+    <script src="js/m3u8-cleaner.js"></script>
     <script src="js/config.js"></script>
     <script src="js/api.js"></script>
     <script src="js/player.js"></script>

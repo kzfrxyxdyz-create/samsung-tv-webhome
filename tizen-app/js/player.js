@@ -464,6 +464,9 @@
             try { window.webapis.avplay.stop(); } catch (e) {}
             try { window.webapis.avplay.close(); } catch (e) {}
         }
+        if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.cleanupTempM3u8 === 'function') {
+            try { window.WHTVM3u8Cleaner.cleanupTempM3u8(); } catch (e) {}
+        }
         var v = document.getElementById('html5-player');
         if (v) {
             try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}

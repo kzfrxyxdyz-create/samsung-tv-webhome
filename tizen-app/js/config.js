@@ -2,7 +2,7 @@
 (function (window) {
     'use strict';
 
-    var CACHE_VERSION = 6;
+    var CACHE_VERSION = 7;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
@@ -84,8 +84,21 @@
         }
     }
 
+    function toTradText(s) {
+        if (!s) return '';
+        if (window.WHTVZhConv && typeof window.WHTVZhConv.toTraditional === 'function') {
+            return window.WHTVZhConv.toTraditional(s);
+        }
+        return String(s);
+    }
+
     function normalizeTitleKey(title) {
-        return String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        var raw = String(title || '').replace(/\s+/g, ' ').trim();
+        if (!raw) return '';
+        if (window.WHTVZhConv && typeof window.WHTVZhConv.canonicalTitleKey === 'function') {
+            return window.WHTVZhConv.canonicalTitleKey(raw);
+        }
+        return raw.toLowerCase();
     }
 
     function dedupeHistory(list) {
@@ -98,6 +111,9 @@
             var key = normalizeTitleKey(item.title);
             if (!key || seen[key]) continue;
             seen[key] = true;
+            item.title = toTradText(item.title);
+            if (item.episodeName) item.episodeName = toTradText(item.episodeName);
+            if (item.sourceName) item.sourceName = toTradText(item.sourceName);
             out.push(item);
         }
         return out;

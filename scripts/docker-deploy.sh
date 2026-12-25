@@ -88,4 +88,5 @@ if [ $INSTALL_RC -ne 0 ] || echo "$INSTALL_LOG" | grep -qiE "install failed|inva
 fi
 
 tizen run -p WhTv902401.WebHomeTV -t "$TARGET_NAME" 2>&1 || true
+sdb kill-server >/dev/null 2>&1 || true
 echo "DEPLOY_SUCCESS=1"

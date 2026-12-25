@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-WebHomeTV Lite — Auto VOD Source Checker & Home Poster Wall Generator
-Pure Python 3.12 stdlib (zero external pip dependencies).
-Builds dist/sources.json (all non-NSFW categories preserved) and dist/home.json
-using direct VOD CDN poster URLs (no Douban hotlink 418 failures on Tizen TV).
+WebHomeTV v3 — Auto VOD Source Checker, Real Bitrate/Ad-Splice Auditor & Traditional Chinese Home Generator
+Pure Python 3.12 stdlib (zero external pip dependencies — runs out-of-the-box on GitHub Actions).
+Builds:
+  - dist/sources.json (real .ts verification, measured_mbps, #EXT-X-DISCONTINUITY ad_splices audit, GeoIP)
+  - dist/home.json    (100% Taiwan Traditional Chinese display text, direct VOD CDN posters, 0 Douban 418 URLs)
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SEED_PATH = ROOT_DIR / "scripts" / "seed-sources.json"
+ZH_CONV_JS_PATH = ROOT_DIR / "tizen-app" / "js" / "zh-conv.js"
 DIST_DIR = ROOT_DIR / "dist"
 SOURCES_OUT = DIST_DIR / "sources.json"
 HOME_OUT = DIST_DIR / "home.json"
@@ -38,6 +40,45 @@ NSFW_RE = re.compile(
 )
 
 TAG_RE = re.compile(r"<[^>]+>")
+AD_TOKEN_RE = re.compile(r"/(?:ad|ads|adv|adjump|advideo|guanggao)/", re.IGNORECASE)
+AD_FILE_RE = re.compile(r"^(?:ad|ads|adv)[_-]?\d+$", re.IGNORECASE)
+
+
+def load_s2t_converter() -> tuple[dict[str, str], list[list[str]]]:
+    """Load the exact Simplified -> Taiwan Traditional table from tizen-app/js/zh-conv.js (zero pip deps)."""
+    try:
+        js_text = ZH_CONV_JS_PATH.read_text(encoding="utf-8")
+        m_simp = re.search(r"var\s+S2T_SIMP_CHARS\s*=\s*(\".*?\");", js_text)
+        m_trad = re.search(r"var\s+S2T_TRAD_CHARS\s*=\s*(\".*?\");", js_text)
+        m_phr = re.search(r"var\s+S2T_PHRASES\s*=\s*(\[.*?\]);", js_text)
+        if m_simp and m_trad and m_phr:
+            simp_s = json.loads(m_simp.group(1))
+            trad_s = json.loads(m_trad.group(1))
+            phrases = json.loads(m_phr.group(1))
+            char_map = dict(zip(simp_s, trad_s))
+            return char_map, phrases
+    except Exception as exc:
+        print(f"[WARN] Could not parse S2T table from zh-conv.js: {exc}")
+    return {}, []
+
+
+S2T_CHAR_MAP, S2T_PHRASES = load_s2t_converter()
+
+
+def to_traditional(text: str) -> str:
+    if not text or not S2T_CHAR_MAP:
+        return text or ""
+    s = text
+    replacements: list[tuple[str, str]] = []
+    for frm, to in S2T_PHRASES:
+        if frm in s:
+            tok = f"\x01{len(replacements)}\x02"
+            replacements.append((tok, to))
+            s = s.replace(frm, tok)
+    s = "".join(S2T_CHAR_MAP.get(ch, ch) for ch in s)
+    for tok, val in replacements:
+        s = s.replace(tok, val)
+    return s.replace("臺", "台")
 
 
 def make_ssl_ctx() -> ssl.SSLContext:
@@ -109,12 +150,148 @@ def parse_first_m3u8(vod_play_from: str, vod_play_url: str) -> str:
     return (preferred or candidates or [""])[0]
 
 
-def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
+def classify_file_pattern(file_base: str) -> str:
+    if not file_base:
+        return "empty"
+    if file_base.isdigit():
+        return f"digits:{len(file_base)}"
+    m = re.match(r"^([A-Za-z_-]{2,}?)\d+$", file_base)
+    if m:
+        return f"prefixDigits:{m.group(1).lower()}"
+    if len(file_base) >= 8 and re.match(r"^[0-9a-fA-F]+$", file_base):
+        return f"hex:{len(file_base)}"
+    if len(file_base) >= 6 and re.match(r"^[0-9A-Za-z]+$", file_base):
+        return f"alnum:{len(file_base)}"
+    return f"other:{len(file_base)}"
+
+
+def extract_seg_sig(abs_url: str) -> dict[str, Any]:
+    parsed = urllib.parse.urlparse(abs_url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or "/"
+    slash_idx = path.rfind("/")
+    dir_path = path[: slash_idx + 1] if slash_idx >= 0 else "/"
+    fname = path[slash_idx + 1 :] if slash_idx >= 0 else path
+    dot_idx = fname.rfind(".")
+    fbase = fname[:dot_idx] if dot_idx > 0 else fname
+    has_ad = bool(AD_TOKEN_RE.search(path) or AD_FILE_RE.match(fbase))
+    return {
+        "origin_dir": f"{host}|{dir_path}",
+        "pattern": classify_file_pattern(fbase),
+        "has_ad": has_ad,
+    }
+
+
+def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, tuple[str, float] | None]:
+    """
+    Mirrors m3u8-cleaner.js heuristics:
+    - Counts injected ad discontinuity blocks (2.5s..32s + host/dir/filename/key jump),
+      NEVER flagging legitimate FFmpeg discontinuities (e.g. 魔都/牛牛) that share main CDN path/pattern.
+    - Returns (ad_splices_count, (first_main_segment_abs_url, extinf_duration_sec)).
+    """
+    blocks: list[dict[str, Any]] = []
+    cur_block: dict[str, Any] | None = None
+    active_key = "NONE"
+    pending_dur = 0.0
+
+    def ensure_blk() -> dict[str, Any]:
+        nonlocal cur_block
+        if cur_block is None:
+            cur_block = {"segments": [], "dur": 0.0}
+            blocks.append(cur_block)
+        return cur_block
+
+    for raw_ln in playlist_body.splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            continue
+        upper = ln.upper()
+        if upper.startswith("#EXT-X-DISCONTINUITY") and not upper.startswith("#EXT-X-DISCONTINUITY-SEQUENCE"):
+            pending_dur = 0.0
+            cur_block = {"segments": [], "dur": 0.0}
+            blocks.append(cur_block)
+            continue
+        if upper.startswith("#EXT-X-KEY:"):
+            m_meth = re.search(r"METHOD=([^,\s]+)", ln, re.IGNORECASE)
+            m_uri = re.search(r'URI="([^"]+)"', ln, re.IGNORECASE)
+            meth = m_meth.group(1).upper() if m_meth else "UNKNOWN"
+            k_uri = urllib.parse.urljoin(base_url, m_uri.group(1)) if m_uri else ""
+            active_key = f"{meth}|{k_uri}"
+            continue
+        if upper.startswith("#EXTINF:"):
+            m_dur = re.match(r"^#EXTINF:\s*([\d.]+)", ln, re.IGNORECASE)
+            pending_dur = float(m_dur.group(1)) if m_dur else 0.0
+            continue
+        if ln.startswith("#"):
+            continue
+
+        abs_seg = urllib.parse.urljoin(base_url, ln)
+        blk = ensure_blk()
+        dur = pending_dur if pending_dur > 0 else 0.0
+        blk["segments"].append({
+            "url": abs_seg,
+            "dur": dur,
+            "sig": extract_seg_sig(abs_seg),
+            "key": active_key,
+        })
+        blk["dur"] += dur
+        pending_dur = 0.0
+
+    non_empty = [b for b in blocks if b["segments"]]
+    if not non_empty:
+        return 0, None
+
+    origin_w: dict[str, float] = {}
+    pat_w: dict[str, float] = {}
+    key_w: dict[str, float] = {}
+    for b in non_empty:
+        for seg in b["segments"]:
+            w = seg["dur"] if seg["dur"] > 0 else 1.0
+            od = seg["sig"]["origin_dir"]
+            pt = seg["sig"]["pattern"]
+            ky = seg["key"]
+            origin_w[od] = origin_w.get(od, 0.0) + w
+            pat_w[pt] = pat_w.get(pt, 0.0) + w
+            key_w[ky] = key_w.get(ky, 0.0) + w
+
+    dom_origin = max(origin_w.items(), key=lambda kv: kv[1])[0]
+    dom_pat = max(pat_w.items(), key=lambda kv: kv[1])[0]
+    dom_key = max(key_w.items(), key=lambda kv: kv[1])[0]
+
+    ad_splices = 0
+    first_main_seg: tuple[str, float] | None = None
+
+    for b in non_empty:
+        segs = b["segments"]
+        is_short = 2.5 <= b["dur"] <= 32.0
+        origin_mm = sum(1 for s in segs if s["sig"]["origin_dir"] != dom_origin) == len(segs)
+        pat_mm = sum(1 for s in segs if s["sig"]["pattern"] != dom_pat) == len(segs)
+        ad_tok = any(s["sig"]["has_ad"] for s in segs)
+        key_mm = dom_key.startswith("AES-128|") and sum(1 for s in segs if s["key"] != dom_key) == len(segs)
+        is_ad = len(non_empty) >= 2 and is_short and (origin_mm or pat_mm or ad_tok or key_mm)
+        if is_ad:
+            ad_splices += 1
+        elif first_main_seg is None:
+            # Pick a representative segment (2nd segment if available so GOP intro black frame doesn't skew bitrate)
+            pick = segs[1] if len(segs) >= 2 else segs[0]
+            first_main_seg = (pick["url"], pick["dur"])
+
+    if first_main_seg is None:
+        s0 = non_empty[0]["segments"][0]
+        first_main_seg = (s0["url"], s0["dur"])
+
+    return ad_splices, first_main_seg
+
+
+def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
     info: dict[str, Any] = {
         "m3u8_ok": False,
         "ts_ok": False,
         "ts_kbps": 0,
         "ts_ttfb_ms": 0,
+        "measured_mbps": 0.0,
+        "ad_splices": 0,
+        "ad_clean": False,
         "quality_tier": 0,      # 1080, 720, or 0 (single-variant unlabeled)
         "quality_label": "HD",
         "bitrate_kbps": 0,
@@ -131,12 +308,14 @@ def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
                 info["cdn_ip"] = socket.gethostbyname(host)
             except Exception:
                 pass
-        status, body = http_get_text(url, timeout=timeout, max_bytes=16_384)
+        status, body = http_get_text(url, timeout=timeout, max_bytes=524_288)
         if status != 200 or "#EXTM3U" not in body.upper():
             return info
         info["m3u8_ok"] = True
+        has_explicit_res = False
         res_matches = re.findall(r"RESOLUTION=(\d+)x(\d+)", body, re.IGNORECASE)
         if res_matches:
+            has_explicit_res = True
             best_dim = max(max(int(w), int(h)) for w, h in res_matches)
             if best_dim >= 1600:
                 info["quality_tier"] = 1080
@@ -153,18 +332,37 @@ def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
             if valid_bw:
                 info["bitrate_kbps"] = max(valid_bw) // 1000
 
-        # Verify REAL video media segment (.ts / .m4s / disguised segment) is actually downloadable!
+        # Follow master -> media playlist (selecting highest-bandwidth variant if multiple)
         playlist_url = url
         playlist_body = body
-        lines = [ln.strip() for ln in playlist_body.splitlines() if ln.strip() and not ln.startswith("#")]
-        if lines and ".m3u8" in lines[0].lower():
-            playlist_url = urllib.parse.urljoin(url, lines[0])
-            s_status, s_body = http_get_text(playlist_url, timeout=timeout, max_bytes=16_384)
-            if s_status == 200 and "#EXTM3U" in s_body.upper():
-                playlist_body = s_body
-                lines = [ln.strip() for ln in playlist_body.splitlines() if ln.strip() and not ln.startswith("#")]
-        if lines:
-            seg_url = urllib.parse.urljoin(playlist_url, lines[0])
+        if "#EXT-X-STREAM-INF" in body.upper():
+            best_variant_url = ""
+            best_bw = -1
+            raw_lns = [ln.strip() for ln in body.splitlines() if ln.strip()]
+            for i, ln in enumerate(raw_lns):
+                if ln.upper().startswith("#EXT-X-STREAM-INF"):
+                    m_bw = re.search(r"BANDWIDTH=(\d+)", ln, re.IGNORECASE)
+                    bw_val = int(m_bw.group(1)) if m_bw else 0
+                    if i + 1 < len(raw_lns) and not raw_lns[i + 1].startswith("#"):
+                        if bw_val >= best_bw:
+                            best_bw = bw_val
+                            best_variant_url = urllib.parse.urljoin(url, raw_lns[i + 1])
+            if not best_variant_url:
+                non_hash = [ln for ln in raw_lns if not ln.startswith("#")]
+                if non_hash:
+                    best_variant_url = urllib.parse.urljoin(url, non_hash[0])
+            if best_variant_url:
+                playlist_url = best_variant_url
+                s_status, s_body = http_get_text(playlist_url, timeout=timeout, max_bytes=524_288)
+                if s_status == 200 and "#EXTM3U" in s_body.upper():
+                    playlist_body = s_body
+
+        ad_splices, target_seg = analyze_media_playlist(playlist_body, playlist_url)
+        info["ad_splices"] = ad_splices
+        info["ad_clean"] = (ad_splices == 0)
+
+        if target_seg:
+            seg_url, seg_dur = target_seg
             seg_host = urllib.parse.urlparse(seg_url).hostname or ""
             if seg_host:
                 info["cdn_host"] = seg_host
@@ -173,17 +371,41 @@ def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
                 except Exception:
                     pass
             t0 = time.monotonic()
+            max_seg_cap = 2_097_152  # 2MB cap covers full 2s-6s 1080P .ts segment
             req = urllib.request.Request(seg_url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
                 first = resp.read(8192)
                 ttfb_ms = int((time.monotonic() - t0) * 1000)
-                rest = resp.read(57344)  # total up to 64KB
+                rest = resp.read(max_seg_cap - len(first) + 1)
                 total_bytes = len(first) + len(rest)
+                hit_cap = total_bytes > max_seg_cap
                 if resp.status == 200 and total_bytes >= 4096:
                     dt_s = max(0.01, time.monotonic() - t0)
                     info["ts_ok"] = True
                     info["ts_ttfb_ms"] = ttfb_ms
                     info["ts_kbps"] = int((total_bytes * 8 / 1000) / dt_s)
+                    # Amendment 2: Calculate REAL encoded video bitrate (Mbps) from full segment bytes / EXTINF duration!
+                    if seg_dur >= 0.5 and not hit_cap:
+                        mbps = round((total_bytes * 8 / 1_000_000) / seg_dur, 2)
+                        info["measured_mbps"] = mbps
+                        if info["bitrate_kbps"] == 0:
+                            info["bitrate_kbps"] = int(mbps * 1000)
+                        if not has_explicit_res:
+                            if mbps >= 1.65:
+                                info["quality_tier"] = 1080
+                                info["quality_label"] = "1080P"
+                            elif mbps >= 0.85:
+                                info["quality_label"] = "HD"
+                            else:
+                                info["quality_tier"] = 720
+                                info["quality_label"] = "720P"
+                    elif hit_cap and seg_dur >= 0.5:
+                        # >2MB single segment is very high bitrate 1080P+
+                        mbps = round((max_seg_cap * 8 / 1_000_000) / seg_dur, 2)
+                        info["measured_mbps"] = mbps
+                        if not has_explicit_res:
+                            info["quality_tier"] = 1080
+                            info["quality_label"] = "1080P"
     except Exception:
         pass
     return info
@@ -215,14 +437,19 @@ def enrich_cdn_geoip(results: list[dict[str, Any]]) -> None:
         cc = geo_map.get(r.get("cdn_ip", ""), "")
         r["cdn_country"] = cc or "OVERSEAS" if (r.get("cdn_ip") and not cc) else (cc or "")
         r["is_overseas"] = bool(cc and cc != "CN")
+        if r.get("has_ads"):
+            r["ad_clean"] = False
+
         tier = r.get("quality_tier", 0)
-        q_pts = 300 if tier >= 1080 else (150 if tier == 0 else (50 if tier >= 720 else 10))
+        q_pts = 300 if tier >= 1080 else (160 if tier == 0 else (60 if tier >= 720 else 10))
         ov_pts = 120 if r["is_overseas"] else 0
-        bw_pts = min((r.get("bitrate_kbps") or 0) // 100, 50)
-        ts_pts = (150 + min((r.get("ts_kbps") or 0) // 200, 40)) if r.get("ts_ok") else 0
+        mbps = float(r.get("measured_mbps") or 0.0)
+        mbps_pts = min(int(mbps * 45), 160) if mbps > 0 else min((r.get("bitrate_kbps") or 0) // 100, 50)
+        ts_pts = (150 + min((r.get("ts_kbps") or 0) // 250, 45)) if r.get("ts_ok") else 0
+        clean_pts = 140 if r.get("ad_clean") else (-220 * min(int(r.get("ad_splices") or 0), 2))
         ad_pen = 1000 if r.get("has_ads") else 0
         lat_pen = (r.get("latency_ms") or 0) // 40
-        r["quality_score"] = q_pts + ov_pts + bw_pts + ts_pts - ad_pen - lat_pen
+        r["quality_score"] = q_pts + ov_pts + mbps_pts + ts_pts + clean_pts - ad_pen - lat_pen
         r.pop("cdn_ip", None)
 
 
@@ -267,7 +494,7 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         print(f"[SKIP] {name}: no .m3u8 links in page 1")
         return None
 
-    m3u8_info = probe_m3u8_info(sample_m3u8, timeout=6.0)
+    m3u8_info = probe_m3u8_info(sample_m3u8, timeout=6.5)
     m3u8_ok = m3u8_info["m3u8_ok"]
 
     categories: list[dict[str, Any]] = []
@@ -286,7 +513,11 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         pass
 
     tag = "TSOK" if m3u8_info["ts_ok"] else ("M3U8" if m3u8_ok else "WARN")
-    print(f"[{tag}] {name}: {latency_ms}ms | ts={m3u8_info['ts_ok']} ({m3u8_info['ts_kbps']}kbps) | {m3u8_info['quality_label']} | cats={len(categories)}")
+    print(
+        f"[{tag}] {name}: {latency_ms}ms | ts={m3u8_info['ts_ok']} | "
+        f"mbps={m3u8_info['measured_mbps']} | ad_splices={m3u8_info['ad_splices']} | "
+        f"{m3u8_info['quality_label']} | cats={len(categories)}"
+    )
     return {
         "id": sid,
         "name": name,
@@ -296,6 +527,9 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         "ts_ok": m3u8_info["ts_ok"],
         "ts_kbps": m3u8_info["ts_kbps"],
         "ts_ttfb_ms": m3u8_info["ts_ttfb_ms"],
+        "measured_mbps": m3u8_info["measured_mbps"],
+        "ad_splices": m3u8_info["ad_splices"],
+        "ad_clean": m3u8_info["ad_clean"] and not bool(seed.get("has_ads", False)),
         "quality_tier": m3u8_info["quality_tier"],
         "quality_label": m3u8_info["quality_label"],
         "bitrate_kbps": m3u8_info["bitrate_kbps"],
@@ -309,10 +543,10 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def normalize_vod_item(item: dict[str, Any], source: dict[str, Any]) -> dict[str, Any] | None:
-    title = clean_text(item.get("vod_name"), 60)
-    type_name = clean_text(item.get("type_name"), 24)
+    raw_title = clean_text(item.get("vod_name"), 60)
+    raw_type_name = clean_text(item.get("type_name"), 24)
     pic = str(item.get("vod_pic") or "").strip()
-    if not title or is_nsfw_text(title, type_name):
+    if not raw_title or is_nsfw_text(raw_title, raw_type_name):
         return None
     if not pic.startswith(("http://", "https://")) or "doubanio.com" in pic.lower():
         return None
@@ -324,23 +558,24 @@ def normalize_vod_item(item: dict[str, Any], source: dict[str, Any]) -> dict[str
     year = clean_text(item.get("vod_year"), 8)
     if year in ("0", "未知"):
         year = ""
+
+    # Auto-convert all display text to natural Taiwan Traditional Chinese!
     return {
-        "title": title,
+        "title": to_traditional(raw_title),
         "pic": pic,
-        "remarks": clean_text(item.get("vod_remarks"), 24),
+        "remarks": to_traditional(clean_text(item.get("vod_remarks"), 24)),
         "year": year,
-        "area": clean_text(item.get("vod_area"), 16),
+        "area": to_traditional(clean_text(item.get("vod_area"), 16)),
         "score": score,
-        "type_name": type_name,
-        "blurb": clean_text(item.get("vod_blurb") or item.get("vod_content"), 180),
+        "type_name": to_traditional(raw_type_name),
+        "blurb": to_traditional(clean_text(item.get("vod_blurb") or item.get("vod_content"), 180)),
         "source_id": source["id"],
-        "source_name": source["name"],
+        "source_name": to_traditional(source["name"]),
         "vod_id": str(item.get("vod_id") or ""),
     }
 
 
 def match_category_ids(categories: list[dict[str, Any]], keywords: tuple[str, ...]) -> list[Any]:
-    # Prefer exact matches first, then substring matches
     exact: list[Any] = []
     partial: list[Any] = []
     for c in categories:
@@ -402,7 +637,6 @@ def collect_from_sources(
 def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    # Interleave 1:1 so mixed rows feel balanced
     max_len = max(len(first), len(second))
     for i in range(max_len):
         for lst in (first, second):
@@ -418,7 +652,9 @@ def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit:
 
 def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, updated_at_tw: str) -> dict[str, Any]:
     # Strictly exclude ad-injected sources from Home poster rows and Hero carousel!
-    clean_sources = [s for s in healthy_sources if not s.get("has_ads")] or healthy_sources
+    clean_sources = [s for s in healthy_sources if not s.get("has_ads") and s.get("ad_splices", 0) == 0] or [
+        s for s in healthy_sources if not s.get("has_ads")
+    ] or healthy_sources
     preferred = [s for s in clean_sources if s.get("ts_ok")] or [s for s in clean_sources if s["m3u8_ok"]] or clean_sources
     pool = preferred[:6]
 
@@ -447,7 +683,6 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
 
     sections = [s for s in sections if s["items"]]
 
-    # Build diverse 8-slide hero carousel (all with direct CDN poster + blurb)
     hero_list: list[dict[str, Any]] = []
     hero_seen: set[str] = set()
     pick_buckets = [
@@ -480,6 +715,7 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
         "updated_at": updated_at,
         "updated_at_tw": updated_at_tw,
         "douban_used": False,
+        "ui_lang": "zh-TW",
         "hero": hero,
         "heroes": hero_list[:8],
         "sections": sections,
@@ -489,7 +725,7 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
 def main() -> int:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     seeds = json.loads(SEED_PATH.read_text(encoding="utf-8"))
-    print(f"Checking {len(seeds)} candidate MacCMS v10 VOD sources...")
+    print(f"Checking {len(seeds)} candidate MacCMS v10 VOD sources (S2T chars loaded={len(S2T_CHAR_MAP)})...")
 
     results: list[dict[str, Any]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -500,14 +736,30 @@ def main() -> int:
                 results.append(res)
 
     enrich_cdn_geoip(results)
-    # Clean (no ads) FIRST -> Real TS-verified -> Quality-First -> Overseas-CDN-First!
-    results.sort(key=lambda x: (1 if x.get("has_ads") else 0, 0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2), -x.get("quality_score", 0), x["latency_ms"]))
+    # Amendment 2 & 3 Honest Ranking:
+    # 1. Non-has_ads first (U酷 strictly last)
+    # 2. Real .ts downloadable first
+    # 3. 0 ad_splices (ad_clean) first
+    # 4. Highest quality_score (measured_mbps + 1080P + Overseas CDN)
+    results.sort(
+        key=lambda x: (
+            1 if x.get("has_ads") else 0,
+            0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2),
+            0 if x.get("ad_clean") else 1,
+            -x.get("quality_score", 0),
+            x["latency_ms"],
+        )
+    )
     ts_verified = sum(1 for r in results if r.get("ts_ok"))
-    print(f"Top ranked sources ({ts_verified} real .ts verified, ad-heavy sources demoted to last):")
-    for r in results[:8]:
+    ad_clean_count = sum(1 for r in results if r.get("ad_clean") and r.get("ts_ok"))
+    print(f"Top ranked sources ({ts_verified} real .ts verified, {ad_clean_count} 0-ad-splice & .ts verified):")
+    for r in results[:10]:
         reg = r.get("cdn_country") or "?"
-        ad = " [ADS]" if r.get("has_ads") else ""
-        print(f"  - {r['name']}: score={r.get('quality_score')} | ts={r.get('ts_ok')} ({r.get('ts_kbps')}k) | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms{ad}")
+        ad = " [ADS]" if r.get("has_ads") else (f" [SPLICE:{r.get('ad_splices')}]" if r.get("ad_splices") else " [0-AD]")
+        print(
+            f"  - {r['name']}: score={r.get('quality_score')} | mbps={r.get('measured_mbps')} | "
+            f"{r.get('quality_label')} | {reg} | {r['latency_ms']}ms{ad}"
+        )
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_tw = now_utc.astimezone(dt.timezone(dt.timedelta(hours=8)))
@@ -522,10 +774,11 @@ def main() -> int:
         "healthy_count": len(results),
         "m3u8_verified_count": m3u8_verified,
         "ts_verified_count": ts_verified,
+        "ad_clean_ts_count": ad_clean_count,
         "sources": results,
     }
     SOURCES_OUT.write_text(json.dumps(sources_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Saved {SOURCES_OUT} ({len(results)}/{len(seeds)} healthy, {m3u8_verified} m3u8 verified)")
+    print(f"Saved {SOURCES_OUT} ({len(results)}/{len(seeds)} healthy, {ts_verified} .ts verified)")
 
     if not results:
         print("ERROR: Zero healthy sources found!")
@@ -534,7 +787,7 @@ def main() -> int:
     home_payload = build_home_feed(results, updated_at, updated_at_tw)
     HOME_OUT.write_text(json.dumps(home_payload, ensure_ascii=False, indent=2), encoding="utf-8")
     total_cards = sum(len(s["items"]) for s in home_payload["sections"])
-    print(f"Saved {HOME_OUT} (sections={len(home_payload['sections'])}, cards={total_cards})")
+    print(f"Saved {HOME_OUT} (sections={len(home_payload['sections'])}, cards={total_cards}, lang=zh-TW)")
     return 0
 
 
