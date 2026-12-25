@@ -32,19 +32,26 @@
         <!-- HOME VIEW -->
         <section id="view-home" class="view active">
             <div id="hero-banner" class="hero-banner">
-                <div class="hero-backdrop" id="hero-backdrop"></div>
-                <div class="hero-gradient"></div>
+                <div class="hero-art-wrap">
+                    <img id="hero-art-img" class="hero-art-img" alt="" src="">
+                </div>
+                <div class="hero-vignette-left"></div>
+                <div class="hero-vignette-bottom"></div>
                 <div class="hero-content">
-                    <div class="hero-meta" id="hero-meta">精選推薦</div>
+                    <div class="hero-greeting" id="hero-greeting">精選推薦</div>
                     <h1 class="hero-title" id="hero-title">WebHomeTV 載入中…</h1>
+                    <div class="hero-meta-line" id="hero-meta"></div>
                     <p class="hero-blurb" id="hero-blurb">正在取得最新海報牆與自動測速後的健康片源清單。</p>
                     <div class="hero-actions">
-                        <button id="hero-play-btn" class="btn btn-primary focusable">▶ 立即播放</button>
-                        <button id="hero-detail-btn" class="btn btn-secondary focusable">查看詳情</button>
+                        <button id="hero-play-btn" class="btn btn-hero-white focusable">▶ 立即播放</button>
+                        <button id="hero-detail-btn" class="btn btn-hero-ghost focusable">ⓘ 更多資訊</button>
+                        <button id="hero-prev-btn" class="btn btn-hero-icon focusable" title="上一部">‹</button>
+                        <button id="hero-next-btn" class="btn btn-hero-icon focusable" title="下一部">›</button>
                     </div>
                 </div>
-                <div class="hero-poster-wrap">
-                    <img id="hero-poster" class="hero-poster" alt="" src="">
+                <div class="hero-carousel-bar">
+                    <button id="hero-pause-btn" class="btn btn-hero-pause focusable" title="暫停／繼續輪播">⏸</button>
+                    <div id="hero-dots" class="hero-dots"></div>
                 </div>
             </div>
             <div id="home-rows" class="home-rows"></div>

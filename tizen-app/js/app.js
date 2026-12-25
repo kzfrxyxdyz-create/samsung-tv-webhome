@@ -58,6 +58,10 @@
         sources: [],
         sourcesMeta: null,
         homeData: null,
+        heroSlides: [],
+        heroIndex: 0,
+        heroPaused: false,
+        heroTimer: null,
         activeView: 'home',
         browseFilter: {
             type: 'tv',
@@ -229,31 +233,132 @@
         }
         $('app-main').scrollTop = 0;
 
-        if (viewName === 'home') renderHome();
+        if (viewName === 'home') {
+            renderHome();
+            startHeroAutoRotate();
+        } else {
+            stopHeroAutoRotate();
+        }
         if (viewName === 'browse') initBrowseIfNeeded();
         if (viewName === 'search') renderSearchChips();
         if (viewName === 'history') renderHistory();
         if (viewName === 'status') renderStatus();
     }
 
-    /* ---------------- HOME ---------------- */
+    /* ---------------- HOME & HERO CAROUSEL ---------------- */
+    function getTimeGreeting() {
+        var h = new Date().getHours();
+        if (h >= 5 && h < 11) return '早安！';
+        if (h >= 11 && h < 18) return '午安！';
+        return '晚安！';
+    }
+
+    function buildHeroSlides(home) {
+        if (home && Array.isArray(home.heroes) && home.heroes.length >= 2) {
+            return home.heroes.slice(0, 8);
+        }
+        var slides = [];
+        var seen = {};
+        if (home && Array.isArray(home.sections)) {
+            home.sections.forEach(function (sec) {
+                (sec.items || []).slice(0, 2).forEach(function (item) {
+                    if (item.pic && !seen[item.title] && slides.length < 8) {
+                        seen[item.title] = true;
+                        slides.push(item);
+                    }
+                });
+            });
+        }
+        if (!slides.length && home && home.hero) {
+            slides.push(home.hero);
+        }
+        return slides;
+    }
+
+    function renderHeroDots() {
+        var wrap = $('hero-dots');
+        if (!wrap) return;
+        wrap.innerHTML = '';
+        appState.heroSlides.forEach(function (_, idx) {
+            var dot = document.createElement('span');
+            dot.className = 'hero-dot' + (idx === appState.heroIndex ? ' active' : '');
+            dot.onclick = function () {
+                renderHeroSlide(idx);
+                startHeroAutoRotate();
+            };
+            wrap.appendChild(dot);
+        });
+    }
+
+    function renderHeroSlide(idx) {
+        var slides = appState.heroSlides;
+        if (!slides.length) return;
+        appState.heroIndex = ((idx % slides.length) + slides.length) % slides.length;
+        var hero = slides[appState.heroIndex];
+
+        $('hero-greeting').textContent = getTimeGreeting() + ' · ' + (hero.source_name ? ('最近更新 · ' + hero.source_name) : '精選推薦');
+        $('hero-title').textContent = hero.title || '精選推薦';
+
+        var metaEl = $('hero-meta');
+        metaEl.innerHTML = '';
+        var parts = [];
+        if (hero.score) parts.push({ text: hero.score + '/10', isScore: true });
+        if (hero.year && hero.year !== '0') parts.push({ text: hero.year });
+        if (hero.type_name) parts.push({ text: hero.type_name });
+        if (hero.remarks) parts.push({ text: hero.remarks });
+        parts.forEach(function (p, i) {
+            if (i > 0) {
+                var sep = document.createElement('span');
+                sep.textContent = '·';
+                metaEl.appendChild(sep);
+            }
+            var sp = document.createElement('span');
+            if (p.isScore) sp.className = 'hero-meta-score';
+            sp.textContent = p.text;
+            metaEl.appendChild(sp);
+        });
+
+        $('hero-blurb').textContent = hero.blurb || '點擊立即播放或查看詳情，遇到線路波動時會自動為你無縫切換。';
+
+        var artImg = $('hero-art-img');
+        if (hero.pic && hero.pic.indexOf('doubanio.com') === -1) {
+            artImg.style.visibility = 'visible';
+            artImg.onerror = function () { artImg.style.visibility = 'hidden'; };
+            artImg.src = hero.pic;
+        } else {
+            artImg.style.visibility = 'hidden';
+        }
+
+        $('hero-play-btn').onclick = function () { openDetail(hero, true); };
+        $('hero-detail-btn').onclick = function () { openDetail(hero, false); };
+        $('hero-pause-btn').textContent = appState.heroPaused ? '▶' : '⏸';
+        renderHeroDots();
+    }
+
+    function stopHeroAutoRotate() {
+        if (appState.heroTimer) {
+            clearInterval(appState.heroTimer);
+            appState.heroTimer = null;
+        }
+    }
+
+    function startHeroAutoRotate() {
+        stopHeroAutoRotate();
+        if (appState.heroPaused || appState.heroSlides.length <= 1) return;
+        appState.heroTimer = setInterval(function () {
+            if (appState.activeView !== 'home') return;
+            if ($('detail-modal').style.display !== 'none') return;
+            if ($('player-view').style.display !== 'none') return;
+            renderHeroSlide(appState.heroIndex + 1);
+        }, 7000);
+    }
+
     function renderHome() {
         var home = appState.homeData;
-        var hero = home && home.hero;
-        if (hero) {
-            $('hero-title').textContent = hero.title || '精選推薦';
-            $('hero-meta').textContent = [hero.score ? ('評分 ' + hero.score) : '', hero.year, hero.area, hero.remarks, hero.source_name].filter(Boolean).join(' · ') || '精選推薦';
-            $('hero-blurb').textContent = hero.blurb || '點擊立即播放或瀏覽下方分類海報牆，所有海報皆直連高速片源 CDN。';
-            var hPoster = $('hero-poster');
-            if (hero.pic && hero.pic.indexOf('doubanio.com') === -1) {
-                hPoster.style.display = 'block';
-                hPoster.onerror = function () { hPoster.style.display = 'none'; };
-                hPoster.src = hero.pic;
-            } else {
-                hPoster.style.display = 'none';
-            }
-            $('hero-play-btn').onclick = function () { openDetail(hero, true); };
-            $('hero-detail-btn').onclick = function () { openDetail(hero, false); };
+        appState.heroSlides = buildHeroSlides(home);
+        if (appState.heroSlides.length > 0) {
+            renderHeroSlide(appState.heroIndex);
+            startHeroAutoRotate();
         }
 
         var rowsWrap = $('home-rows');
@@ -1448,6 +1553,21 @@
                 });
             })(navBtns[i]);
         }
+
+        $('hero-prev-btn').addEventListener('click', function () {
+            renderHeroSlide(appState.heroIndex - 1);
+            startHeroAutoRotate();
+        });
+        $('hero-next-btn').addEventListener('click', function () {
+            renderHeroSlide(appState.heroIndex + 1);
+            startHeroAutoRotate();
+        });
+        $('hero-pause-btn').addEventListener('click', function () {
+            appState.heroPaused = !appState.heroPaused;
+            $('hero-pause-btn').textContent = appState.heroPaused ? '▶' : '⏸';
+            if (appState.heroPaused) stopHeroAutoRotate();
+            else startHeroAutoRotate();
+        });
 
         $('browse-load-more').addEventListener('click', function () {
             loadBrowse(false);

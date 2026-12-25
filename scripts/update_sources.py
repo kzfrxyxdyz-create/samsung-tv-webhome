@@ -328,22 +328,41 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
 
     sections = [s for s in sections if s["items"]]
 
-    # Pick hero spotlight with poster + blurb + recent year
-    hero_candidates = [
-        x for x in (movies + cn_dramas + kr_jp + tw_hk + us_dramas)
-        if x.get("pic") and x.get("blurb")
+    # Build diverse 8-slide hero carousel (all with direct CDN poster + blurb)
+    hero_list: list[dict[str, Any]] = []
+    hero_seen: set[str] = set()
+    pick_buckets = [
+        (cn_dramas, 2),
+        (movies, 2),
+        (kr_jp, 1),
+        (tw_hk, 1),
+        (us_dramas, 1),
+        (anime, 1),
     ]
-    hero_candidates.sort(
-        key=lambda x: (x.get("year") or "0", 1 if x.get("score") else 0),
-        reverse=True,
-    )
-    hero = hero_candidates[0] if hero_candidates else (sections[0]["items"][0] if sections else None)
+    for bucket, quota in pick_buckets:
+        rich = [x for x in bucket if x.get("pic") and x.get("blurb") and x.get("title") not in hero_seen]
+        rich.sort(key=lambda x: (x.get("year") or "0", 1 if x.get("score") else 0), reverse=True)
+        for cand in rich[:quota]:
+            hero_seen.add(cand["title"])
+            hero_list.append(cand)
+    if len(hero_list) < 8:
+        extras = [
+            x for x in (movies + cn_dramas + kr_jp + tw_hk + us_dramas + anime)
+            if x.get("pic") and x.get("title") not in hero_seen
+        ]
+        for cand in extras:
+            hero_seen.add(cand["title"])
+            hero_list.append(cand)
+            if len(hero_list) >= 8:
+                break
+    hero = hero_list[0] if hero_list else (sections[0]["items"][0] if sections else None)
 
     return {
         "updated_at": updated_at,
         "updated_at_tw": updated_at_tw,
         "douban_used": False,
         "hero": hero,
+        "heroes": hero_list[:8],
         "sections": sections,
     }
 
