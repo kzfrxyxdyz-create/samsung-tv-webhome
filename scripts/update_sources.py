@@ -12,6 +12,7 @@ import datetime as dt
 import html
 import json
 import re
+import socket
 import ssl
 import time
 import urllib.parse
@@ -108,14 +109,87 @@ def parse_first_m3u8(vod_play_from: str, vod_play_url: str) -> str:
     return (preferred or candidates or [""])[0]
 
 
-def probe_m3u8(url: str, timeout: float = 6.0) -> bool:
+def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "m3u8_ok": False,
+        "quality_tier": 0,      # 1080, 720, or 0 (single-variant unlabeled)
+        "quality_label": "HD",
+        "bitrate_kbps": 0,
+        "cdn_host": "",
+        "cdn_ip": "",
+    }
     if not url:
-        return False
+        return info
     try:
+        host = urllib.parse.urlparse(url).hostname or ""
+        info["cdn_host"] = host
+        if host:
+            try:
+                info["cdn_ip"] = socket.gethostbyname(host)
+            except Exception:
+                pass
         status, body = http_get_text(url, timeout=timeout, max_bytes=16_384)
-        return status == 200 and "#EXTM3U" in body.upper()
+        if status != 200 or "#EXTM3U" not in body.upper():
+            return info
+        info["m3u8_ok"] = True
+        res_matches = re.findall(r"RESOLUTION=(\d+)x(\d+)", body, re.IGNORECASE)
+        if res_matches:
+            best_dim = max(max(int(w), int(h)) for w, h in res_matches)
+            if best_dim >= 1600:
+                info["quality_tier"] = 1080
+                info["quality_label"] = "1080P"
+            elif best_dim >= 1000:
+                info["quality_tier"] = 720
+                info["quality_label"] = "720P"
+            else:
+                info["quality_tier"] = 480
+                info["quality_label"] = "480P"
+        bw_matches = [int(x) for x in re.findall(r"BANDWIDTH=(\d+)", body, re.IGNORECASE)]
+        if bw_matches:
+            # Ignore bogus tiny BANDWIDTH values like 128/404 from misconfigured sites
+            valid_bw = [b for b in bw_matches if b >= 100_000]
+            if valid_bw:
+                info["bitrate_kbps"] = max(valid_bw) // 1000
     except Exception:
-        return False
+        pass
+    return info
+
+
+def enrich_cdn_geoip(results: list[dict[str, Any]]) -> None:
+    ips = sorted({r["cdn_ip"] for r in results if r.get("cdn_ip")})
+    geo_map: dict[str, str] = {}
+    if ips:
+        try:
+            req = urllib.request.Request(
+                "http://ip-api.com/batch?fields=query,countryCode",
+                data=json.dumps(ips[:100]).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": UA},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                rows = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if isinstance(rows, list):
+                for row in rows:
+                    q = row.get("query")
+                    cc = row.get("countryCode")
+                    if q and cc:
+                        geo_map[q] = cc
+        except Exception:
+            pass
+
+    for r in results:
+        cc = geo_map.get(r.get("cdn_ip", ""), "")
+        r["cdn_country"] = cc or "OVERSEAS" if (r.get("cdn_ip") and not cc) else (cc or "")
+        # Default True only when explicitly not CN (or unknown fallback kept neutral)
+        r["is_overseas"] = bool(cc and cc != "CN")
+        tier = r.get("quality_tier", 0)
+        q_pts = 300 if tier >= 1080 else (150 if tier == 0 else (50 if tier >= 720 else 10))
+        ov_pts = 120 if r["is_overseas"] else 0
+        bw_pts = min((r.get("bitrate_kbps") or 0) // 100, 50)
+        lat_pen = (r.get("latency_ms") or 0) // 40
+        r["quality_score"] = q_pts + ov_pts + bw_pts - lat_pen
+        # Clean temporary internal field from public JSON
+        r.pop("cdn_ip", None)
 
 
 def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
@@ -159,7 +233,8 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         print(f"[SKIP] {name}: no .m3u8 links in page 1")
         return None
 
-    m3u8_ok = probe_m3u8(sample_m3u8, timeout=6.0)
+    m3u8_info = probe_m3u8_info(sample_m3u8, timeout=6.0)
+    m3u8_ok = m3u8_info["m3u8_ok"]
 
     categories: list[dict[str, Any]] = []
     try:
@@ -177,13 +252,18 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         pass
 
     tag = "OK  " if m3u8_ok else "WARN"
-    print(f"[{tag}] {name}: {latency_ms}ms | m3u8_ok={m3u8_ok} | cats={len(categories)}")
+    print(f"[{tag}] {name}: {latency_ms}ms | m3u8={m3u8_ok} | {m3u8_info['quality_label']} | bw={m3u8_info['bitrate_kbps']}k | cats={len(categories)}")
     return {
         "id": sid,
         "name": name,
         "api": api,
         "latency_ms": latency_ms,
         "m3u8_ok": m3u8_ok,
+        "quality_tier": m3u8_info["quality_tier"],
+        "quality_label": m3u8_info["quality_label"],
+        "bitrate_kbps": m3u8_info["bitrate_kbps"],
+        "cdn_host": m3u8_info["cdn_host"],
+        "cdn_ip": m3u8_info["cdn_ip"],
         "sample_count": len(items),
         "latest_time": latest_time,
         "categories": categories,  # Keep ALL clean categories (no [:24] truncation!)
@@ -380,7 +460,13 @@ def main() -> int:
             if res:
                 results.append(res)
 
-    results.sort(key=lambda x: (0 if x["m3u8_ok"] else 1, x["latency_ms"]))
+    enrich_cdn_geoip(results)
+    # Quality-First + Overseas-CDN-First smart ranking!
+    results.sort(key=lambda x: (0 if x["m3u8_ok"] else 1, -x.get("quality_score", 0), x["latency_ms"]))
+    print("Top ranked sources (Quality-First + Overseas-First):")
+    for r in results[:8]:
+        reg = r.get("cdn_country") or "?"
+        print(f"  - {r['name']}: score={r.get('quality_score')} | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms | m3u8={r['m3u8_ok']}")
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_tw = now_utc.astimezone(dt.timezone(dt.timedelta(hours=8)))

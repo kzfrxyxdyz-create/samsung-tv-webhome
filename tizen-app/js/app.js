@@ -613,6 +613,27 @@
         });
     }
 
+    function getSourceScore(srcObjOrId) {
+        var s = (typeof srcObjOrId === 'string') ? getSourceById(srcObjOrId) : srcObjOrId;
+        if (!s) return 0;
+        if (typeof s.quality_score === 'number') return s.quality_score;
+        var tier = s.quality_tier || 0;
+        var qPts = tier >= 1080 ? 300 : (tier === 0 ? 150 : (tier >= 720 ? 50 : 10));
+        var ovPts = s.is_overseas ? 120 : 0;
+        var latPen = Math.floor((s.latency_ms || 0) / 40);
+        return qPts + ovPts - latPen;
+    }
+
+    function formatSourceBadge(srcObjOrId) {
+        var s = (typeof srcObjOrId === 'string') ? getSourceById(srcObjOrId) : srcObjOrId;
+        if (!s) return '';
+        var parts = [s.name];
+        if (s.quality_label) parts.push(s.quality_label);
+        if (s.is_overseas) parts.push('海外');
+        else if (s.cdn_country === 'CN') parts.push('內地');
+        return parts.join(' · ');
+    }
+
     function renderBrowseFilters() {
         var f = appState.browseFilter;
         renderFilterRow('filter-type', FILTER_TYPES, f.type, function (k) {
@@ -640,7 +661,7 @@
             focusFilterPill('filter-year', k);
         });
         var srcPills = appState.sources.slice(0, 6).map(function (s) {
-            return { key: s.id, label: s.name + (s.latency_ms > 0 ? (' ' + s.latency_ms + 'ms') : '') };
+            return { key: s.id, label: formatSourceBadge(s) };
         });
         renderFilterRow('filter-source', srcPills, f.sourceId, function (k) {
             f.sourceId = k;
@@ -916,7 +937,9 @@
             var lat = document.createElement('div');
             var ms = src.latency_ms;
             lat.className = 'latency-pill' + (ms < 0 ? ' bad' : (ms > 1000 ? ' warn' : ''));
-            lat.textContent = ms < 0 ? '連線失敗' : (ms + ' ms' + (src.m3u8_ok ? ' · M3U8✓' : ''));
+            var qTag = src.quality_label ? (' · ' + src.quality_label) : '';
+            var regTag = src.is_overseas ? (' · 海外(' + (src.cdn_country || '外網') + ')') : (src.cdn_country === 'CN' ? ' · 內地' : '');
+            lat.textContent = ms < 0 ? '連線失敗' : (ms + 'ms' + qTag + regTag);
             top.appendChild(name);
             top.appendChild(lat);
             var meta = document.createElement('div');
@@ -1036,10 +1059,10 @@
             var btn = document.createElement('button');
             var active = appState.detailItem && alt.source_id === appState.detailItem.source_id && alt.vod_id === appState.detailItem.vod_id;
             btn.className = 'pill-btn focusable' + (active ? ' active' : '');
-            btn.textContent = alt.source_name + ' · ' + alt.episodes.length + '集';
+            btn.textContent = formatSourceBadge(alt.source_id) + ' · ' + alt.episodes.length + '集';
             btn.onclick = function () {
                 renderDetailUI(alt, false);
-                showToast('已切換至：' + alt.source_name);
+                showToast('已切換至：' + formatSourceBadge(alt.source_id));
             };
             wrap.appendChild(btn);
         });
@@ -1056,7 +1079,8 @@
                 var aExact = (a.title || '').toLowerCase().trim() === targetTitle ? 0 : 1;
                 var bExact = (b.title || '').toLowerCase().trim() === targetTitle ? 0 : 1;
                 if (aExact !== bExact) return aExact - bExact;
-                return (a.source_latency || 9999) - (b.source_latency || 9999);
+                // Strictly Quality-First + Overseas-CDN-First!
+                return getSourceScore(b.source_id) - getSourceScore(a.source_id);
             });
             // Merge without losing current item if already loaded
             var seen = {};
@@ -1067,6 +1091,9 @@
                     seen[k] = true;
                     merged.push(alt);
                 }
+            });
+            merged.sort(function (a, b) {
+                return getSourceScore(b.source_id) - getSourceScore(a.source_id);
             });
             appState.detailAlternates = merged;
             renderDetailSourceSwitcher();
