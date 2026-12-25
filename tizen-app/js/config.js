@@ -1,0 +1,136 @@
+/* WebHomeTV Lite — Configuration & localStorage persistence */
+(function (window) {
+    'use strict';
+
+    var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
+    var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
+    var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
+
+    var KEYS = {
+        SOURCES_URL: 'whtv_sources_url',
+        HOME_URL: 'whtv_home_url',
+        SOURCES_CACHE: 'whtv_sources_cache',
+        HOME_CACHE: 'whtv_home_cache',
+        HISTORY: 'whtv_history',
+        RECENT_SEARCHES: 'whtv_recent_searches'
+    };
+
+    var MAX_HISTORY = 40;
+    var MAX_RECENT_SEARCHES = 10;
+
+    function safeGet(key, fallback) {
+        try {
+            var raw = window.localStorage.getItem(key);
+            if (!raw) return fallback;
+            return JSON.parse(raw);
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    function safeSet(key, value) {
+        try {
+            window.localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getSourcesUrl() {
+        var val = safeGet(KEYS.SOURCES_URL, '');
+        return (typeof val === 'string' && val.indexOf('http') === 0) ? val : DEFAULT_SOURCES_URL;
+    }
+
+    function getHomeUrl() {
+        var val = safeGet(KEYS.HOME_URL, '');
+        if (typeof val === 'string' && val.indexOf('http') === 0) return val;
+        var sUrl = getSourcesUrl();
+        if (sUrl.indexOf('sources.json') !== -1) {
+            return sUrl.replace('sources.json', 'home.json');
+        }
+        return DEFAULT_HOME_URL;
+    }
+
+    function setFeedUrls(sourcesUrl) {
+        var clean = (sourcesUrl || '').trim();
+        if (!clean) {
+            try {
+                window.localStorage.removeItem(KEYS.SOURCES_URL);
+                window.localStorage.removeItem(KEYS.HOME_URL);
+            } catch (e) {}
+            return;
+        }
+        safeSet(KEYS.SOURCES_URL, clean);
+        if (clean.indexOf('sources.json') !== -1) {
+            safeSet(KEYS.HOME_URL, clean.replace('sources.json', 'home.json'));
+        }
+    }
+
+    function getHistory() {
+        var list = safeGet(KEYS.HISTORY, []);
+        return Array.isArray(list) ? list : [];
+    }
+
+    function saveHistoryItem(entry) {
+        if (!entry || !entry.title) return;
+        var list = getHistory().filter(function (x) {
+            return !(x.title === entry.title && x.sourceId === entry.sourceId);
+        });
+        entry.updatedAt = Date.now();
+        list.unshift(entry);
+        if (list.length > MAX_HISTORY) {
+            list = list.slice(0, MAX_HISTORY);
+        }
+        safeSet(KEYS.HISTORY, list);
+    }
+
+    function findHistoryForTitle(title, sourceId) {
+        var list = getHistory();
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].title === title && (!sourceId || list[i].sourceId === sourceId)) {
+                return list[i];
+            }
+        }
+        return null;
+    }
+
+    function clearHistory() {
+        safeSet(KEYS.HISTORY, []);
+    }
+
+    function getRecentSearches() {
+        var list = safeGet(KEYS.RECENT_SEARCHES, []);
+        return Array.isArray(list) ? list : [];
+    }
+
+    function addRecentSearch(keyword) {
+        var kw = (keyword || '').trim();
+        if (!kw) return;
+        var list = getRecentSearches().filter(function (x) { return x !== kw; });
+        list.unshift(kw);
+        if (list.length > MAX_RECENT_SEARCHES) {
+            list = list.slice(0, MAX_RECENT_SEARCHES);
+        }
+        safeSet(KEYS.RECENT_SEARCHES, list);
+    }
+
+    window.WHTVConfig = {
+        DEFAULT_SOURCES_URL: DEFAULT_SOURCES_URL,
+        DEFAULT_HOME_URL: DEFAULT_HOME_URL,
+        KEYS: KEYS,
+        getSourcesUrl: getSourcesUrl,
+        getHomeUrl: getHomeUrl,
+        setFeedUrls: setFeedUrls,
+        getSourcesCache: function () { return safeGet(KEYS.SOURCES_CACHE, null); },
+        setSourcesCache: function (data) { safeSet(KEYS.SOURCES_CACHE, data); },
+        getHomeCache: function () { return safeGet(KEYS.HOME_CACHE, null); },
+        setHomeCache: function (data) { safeSet(KEYS.HOME_CACHE, data); },
+        getHistory: getHistory,
+        saveHistoryItem: saveHistoryItem,
+        findHistoryForTitle: findHistoryForTitle,
+        clearHistory: clearHistory,
+        getRecentSearches: getRecentSearches,
+        addRecentSearch: addRecentSearch
+    };
+})(window);

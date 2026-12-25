@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0, user-scalable=no">
+    <title>WebHomeTV</title>
+    <link rel="stylesheet" href="css/app.css">
+    <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+    <!-- Top Navigation Bar -->
+    <header id="topbar" class="topbar">
+        <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-text">WebHome<span class="brand-accent">TV</span></span>
+        </div>
+        <nav class="nav-tabs" id="nav-tabs">
+            <button class="nav-btn focusable active" data-view="home" data-nav-group="topbar">首頁</button>
+            <button class="nav-btn focusable" data-view="browse" data-nav-group="topbar">分類片庫</button>
+            <button class="nav-btn focusable" data-view="search" data-nav-group="topbar">搜尋</button>
+            <button class="nav-btn focusable" data-view="history" data-nav-group="topbar">觀看紀錄</button>
+            <button class="nav-btn focusable" data-view="status" data-nav-group="topbar">來源狀態</button>
+        </nav>
+        <div class="feed-badge" id="feed-badge">
+            <span class="status-dot" id="feed-status-dot"></span>
+            <span id="feed-badge-text">正在載入片源…</span>
+        </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="app-main" class="app-main">
+        <!-- HOME VIEW -->
+        <section id="view-home" class="view active">
+            <div id="hero-banner" class="hero-banner">
+                <div class="hero-backdrop" id="hero-backdrop"></div>
+                <div class="hero-gradient"></div>
+                <div class="hero-content">
+                    <div class="hero-meta" id="hero-meta">精選推薦</div>
+                    <h1 class="hero-title" id="hero-title">WebHomeTV 載入中…</h1>
+                    <p class="hero-blurb" id="hero-blurb">正在取得最新海報牆與自動測速後的健康片源清單。</p>
+                    <div class="hero-actions">
+                        <button id="hero-play-btn" class="btn btn-primary focusable">▶ 立即播放</button>
+                        <button id="hero-detail-btn" class="btn btn-secondary focusable">查看詳情</button>
+                    </div>
+                </div>
+                <div class="hero-poster-wrap">
+                    <img id="hero-poster" class="hero-poster" alt="" src="">
+                </div>
+            </div>
+            <div id="home-rows" class="home-rows"></div>
+        </section>
+
+        <!-- BROWSE VIEW -->
+        <section id="view-browse" class="view">
+            <div class="section-header">
+                <h2>分類片庫</h2>
+                <span class="muted-text" id="browse-summary">選擇來源與分類瀏覽最新影片</span>
+            </div>
+            <div class="pill-row" id="browse-sources"></div>
+            <div class="pill-row" id="browse-categories"></div>
+            <div id="browse-grid" class="poster-grid"></div>
+            <div class="load-more-wrap">
+                <button id="browse-load-more" class="btn btn-secondary focusable">載入更多</button>
+            </div>
+        </section>
+
+        <!-- SEARCH VIEW -->
+        <section id="view-search" class="view">
+            <div class="section-header">
+                <h2>多源聚合搜尋</h2>
+                <span class="muted-text">同時搜尋多條健康線路，自動過濾無效與成人內容</span>
+            </div>
+            <div class="search-bar-row">
+                <input id="search-input" type="text" class="search-input focusable" placeholder="按確定鍵輸入片名或演員（支援遙控器語音）" autocomplete="off">
+                <button id="search-submit-btn" class="btn btn-primary focusable">搜尋</button>
+                <button id="search-clear-btn" class="btn btn-secondary focusable">清除</button>
+            </div>
+            <div class="chip-section" id="search-hot-wrap">
+                <div class="chip-label">熱門推薦</div>
+                <div class="pill-row" id="search-hot-chips"></div>
+            </div>
+            <div class="chip-section" id="search-recent-wrap" style="display:none;">
+                <div class="chip-label">最近搜尋</div>
+                <div class="pill-row" id="search-recent-chips"></div>
+            </div>
+            <div id="search-status" class="status-line"></div>
+            <div id="search-results" class="poster-grid"></div>
+        </section>
+
+        <!-- HISTORY VIEW -->
+        <section id="view-history" class="view">
+            <div class="section-header">
+                <h2>觀看紀錄</h2>
+                <button id="history-clear-btn" class="btn btn-secondary focusable">清空紀錄</button>
+            </div>
+            <div id="history-grid" class="poster-grid"></div>
+            <div id="history-empty" class="empty-state" style="display:none;">
+                目前還沒有觀看紀錄，回首頁挑一部喜歡的影片吧！
+            </div>
+        </section>
+
+        <!-- STATUS / SETTINGS VIEW -->
+        <section id="view-status" class="view">
+            <div class="section-header">
+                <h2>來源狀態與設定</h2>
+                <span class="muted-text" id="status-updated-at">最後更新：—</span>
+            </div>
+            <div class="settings-panel">
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-title">自動更新清單網址（GitHub Actions 每 6 小時自動測速）</div>
+                        <input id="feed-url-input" type="text" class="search-input setting-input focusable" placeholder="https://raw.githubusercontent.com/...">
+                    </div>
+                </div>
+                <div class="setting-actions">
+                    <button id="btn-refresh-feed" class="btn btn-primary focusable">重新抓取最新清單</button>
+                    <button id="btn-retest-sources" class="btn btn-secondary focusable">本機即時測速</button>
+                    <button id="btn-save-feed-url" class="btn btn-secondary focusable">儲存網址</button>
+                    <button id="btn-reset-feed-url" class="btn btn-secondary focusable">恢復預設</button>
+                </div>
+                <div id="status-message" class="status-line"></div>
+            </div>
+            <div id="sources-list" class="sources-grid"></div>
+        </section>
+    </main>
+
+    <!-- DETAIL OVERLAY -->
+    <div id="detail-modal" class="overlay-modal" style="display:none;">
+        <div class="detail-backdrop" id="detail-backdrop"></div>
+        <div class="detail-panel">
+            <div class="detail-top">
+                <img id="detail-poster" class="detail-poster" alt="" src="">
+                <div class="detail-info">
+                    <div class="detail-badges" id="detail-badges"></div>
+                    <h2 id="detail-title" class="detail-title">片名</h2>
+                    <div id="detail-credits" class="detail-credits"></div>
+                    <p id="detail-blurb" class="detail-blurb"></p>
+                    <div class="detail-actions">
+                        <button id="detail-play-btn" class="btn btn-primary focusable">▶ 立即播放</button>
+                        <button id="detail-back-btn" class="btn btn-secondary focusable">返回</button>
+                    </div>
+                </div>
+            </div>
+            <div class="detail-section">
+                <div class="detail-section-title">切換片源線路（若卡頓或有跑馬燈廣告可一鍵換線）</div>
+                <div id="detail-sources" class="pill-row"></div>
+            </div>
+            <div class="detail-section">
+                <div class="detail-section-title" id="detail-ep-label">選集</div>
+                <div id="detail-episodes" class="episode-grid"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- FULLSCREEN PLAYER VIEW -->
+    <div id="player-view" class="player-view" style="display:none;">
+        <object id="av-player" type="application/avplayer" class="player-surface"></object>
+        <video id="html5-player" class="player-surface" playsinline></video>
+
+        <div id="player-spinner" class="player-spinner" style="display:none;">
+            <div class="spinner-ring"></div>
+            <div id="player-spinner-text">緩衝中…</div>
+        </div>
+
+        <div id="player-error" class="player-error" style="display:none;">
+            <div class="error-title">無法播放此線路</div>
+            <div id="player-error-msg" class="error-msg">連線逾時或格式不支援</div>
+            <div class="error-actions">
+                <button id="player-failover-btn" class="btn btn-primary focusable">自動切換下一線路</button>
+                <button id="player-retry-btn" class="btn btn-secondary focusable">重試</button>
+                <button id="player-err-back-btn" class="btn btn-secondary focusable">返回詳情</button>
+            </div>
+        </div>
+
+        <div id="player-osd" class="player-osd">
+            <div class="osd-top">
+                <div>
+                    <div id="osd-title" class="osd-title">影片標題</div>
+                    <div id="osd-subtitle" class="osd-subtitle">線路名稱 · 第 1 集</div>
+                </div>
+                <div class="osd-hint">返回鍵：退出播放　確定鍵：暫停／繼續　左右鍵：快轉／倒退</div>
+            </div>
+            <div class="osd-bottom">
+                <div class="progress-wrap">
+                    <span id="osd-time-cur" class="time-text">00:00</span>
+                    <div class="progress-bar">
+                        <div id="osd-progress-fill" class="progress-fill"></div>
+                    </div>
+                    <span id="osd-time-total" class="time-text">00:00</span>
+                </div>
+                <div class="osd-controls">
+                    <button id="ctrl-prev" class="btn btn-osd focusable">⏮ 上一集</button>
+                    <button id="ctrl-rew" class="btn btn-osd focusable">⏪ -15秒</button>
+                    <button id="ctrl-toggle" class="btn btn-primary btn-osd focusable">⏸ 暫停</button>
+                    <button id="ctrl-fwd" class="btn btn-osd focusable">⏩ +15秒</button>
+                    <button id="ctrl-next" class="btn btn-osd focusable">⏭ 下一集</button>
+                    <button id="ctrl-switch" class="btn btn-osd focusable">🔄 切換片源</button>
+                    <button id="ctrl-exit" class="btn btn-osd focusable">✕ 退出</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="toast" style="display:none;"></div>
+
+    <!-- SCRIPTS -->
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/spatial-nav.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

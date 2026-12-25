@@ -1,0 +1,14 @@
+# Local certificates & secrets (NEVER commit)
+certs/
+*.p12
+*.crt
+*.key
+profiles.xml
+.env*
+
+# Build artifacts & caches
+__pycache__/
+*.pyc
+dist/*.wgt
+.DS_Store
+Thumbs.db
