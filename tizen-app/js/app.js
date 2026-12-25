@@ -96,6 +96,9 @@
             searchAttempted: false,
             healthySinceMs: 0
         },
+        playbackStartAt: 0,
+        playbackSuccessRecorded: false,
+        startupProbeDone: false,
         backExitArmed: false,
         backExitTimer: null,
         toastTimer: null,
@@ -616,12 +619,64 @@
     function getSourceScore(srcObjOrId) {
         var s = (typeof srcObjOrId === 'string') ? getSourceById(srcObjOrId) : srcObjOrId;
         if (!s) return 0;
-        if (typeof s.quality_score === 'number') return s.quality_score;
-        var tier = s.quality_tier || 0;
-        var qPts = tier >= 1080 ? 300 : (tier === 0 ? 150 : (tier >= 720 ? 50 : 10));
-        var ovPts = s.is_overseas ? 120 : 0;
-        var latPen = Math.floor((s.latency_ms || 0) / 40);
-        return qPts + ovPts - latPen;
+        var base = 0;
+        if (typeof s.quality_score === 'number') {
+            base = s.quality_score;
+        } else {
+            var tier = s.quality_tier || 0;
+            var qPts = tier >= 1080 ? 300 : (tier === 0 ? 150 : (tier >= 720 ? 50 : 10));
+            var ovPts = s.is_overseas ? 120 : 0;
+            var tsPts = s.ts_ok ? 150 : 0;
+            var latPen = Math.floor((s.latency_ms || 0) / 40);
+            base = qPts + ovPts + tsPts - latPen;
+        }
+        // Apply TV-side Web SpeedGuard (Beijian ISP reality: EWMA latency + 30m failure cooldown!)
+        var sgMap = Config.getSpeedGuardMap();
+        var sg = sgMap[s.id];
+        if (sg) {
+            if (sg.cooldownUntil && sg.cooldownUntil > Date.now()) {
+                base -= 500;
+            }
+            if (sg.ewmaMs > 0) {
+                base -= Math.min(Math.floor(sg.ewmaMs / 25), 160);
+            }
+            base += Math.min((sg.successes || 0) * 15, 60);
+            base -= Math.min((sg.failures || 0) * 30, 120);
+        }
+        return base;
+    }
+
+    function sortSourcesWithSpeedGuard() {
+        appState.sources.sort(function (a, b) {
+            return getSourceScore(b) - getSourceScore(a);
+        });
+    }
+
+    function runGentleStartupProbe() {
+        if (appState.startupProbeDone || !appState.sources.length) return;
+        appState.startupProbeDone = true;
+        // Wait 2.5s after boot, then gently probe top 6 sources (2 at a time) for real Beijian ISP latency
+        setTimeout(function () {
+            var targets = appState.sources.slice(0, 6);
+            var idx = 0;
+            function next() {
+                if (idx >= targets.length) {
+                    sortSourcesWithSpeedGuard();
+                    if (appState.activeView === 'status') renderSourcesGrid();
+                    return;
+                }
+                var src = targets[idx++];
+                Api.testSourceLatency(src).then(function (res) {
+                    if (res.ok && res.latency_ms > 0) {
+                        src.latency_ms = res.latency_ms;
+                        Config.recordSourceSuccess(src.id, res.latency_ms);
+                    }
+                    return next();
+                });
+            }
+            next();
+            next();
+        }, 2500);
     }
 
     function formatSourceBadge(srcObjOrId) {
@@ -936,15 +991,25 @@
             name.textContent = src.name;
             var lat = document.createElement('div');
             var ms = src.latency_ms;
-            lat.className = 'latency-pill' + (ms < 0 ? ' bad' : (ms > 1000 ? ' warn' : ''));
+            var cdMin = Config.getCooldownRemainMin(src.id);
+            lat.className = 'latency-pill' + ((ms < 0 || cdMin > 0) ? ' bad' : (ms > 1000 ? ' warn' : ''));
             var qTag = src.quality_label ? (' · ' + src.quality_label) : '';
             var regTag = src.is_overseas ? (' · 海外(' + (src.cdn_country || '外網') + ')') : (src.cdn_country === 'CN' ? ' · 內地' : '');
-            lat.textContent = ms < 0 ? '連線失敗' : (ms + 'ms' + qTag + regTag);
+            var tsTag = src.ts_ok ? ' · 切片✓' : '';
+            if (cdMin > 0) {
+                lat.textContent = '冷卻中 ' + cdMin + '分' + qTag;
+            } else {
+                lat.textContent = ms < 0 ? '連線失敗' : (ms + 'ms' + qTag + regTag + tsTag);
+            }
             top.appendChild(name);
             top.appendChild(lat);
+            var sgEntry = Config.getSpeedGuardMap()[src.id];
+            var sgMeta = sgEntry
+                ? ('　|　本機均速 ' + (sgEntry.ewmaMs || '—') + 'ms · 成功 ' + (sgEntry.successes || 0) + ' / 失敗 ' + (sgEntry.failures || 0))
+                : '';
             var meta = document.createElement('div');
             meta.className = 'source-meta';
-            meta.textContent = src.api;
+            meta.textContent = src.api + sgMeta;
             card.appendChild(top);
             card.appendChild(meta);
             grid.appendChild(card);
@@ -1322,8 +1387,10 @@
             return;
         }
 
-        // Step B: Mark current line tried & automatically failover to next healthy source
+        // Step B: Mark current line tried, place in 30-min Web SpeedGuard cooldown, and auto-failover
         fs.triedKeys[curKey] = true;
+        Config.recordSourceFailure(detail.source_id);
+        sortSourcesWithSpeedGuard();
 
         if (fs.totalSwitches >= 5) {
             showFinalPlaybackError();
@@ -1469,6 +1536,8 @@
         appState.playerEpIndex = epIdx;
         appState.lastSavedSec = -1;
         appState.failoverState.healthySinceMs = 0;
+        appState.playbackStartAt = Date.now();
+        appState.playbackSuccessRecorded = false;
 
         var startPos = Math.max(0, Math.floor(resumeSec || 0));
         var isMultiEp = appState.detailEpisodes.length > 1;
@@ -1512,6 +1581,11 @@
             },
             onBufferingComplete: function () {
                 $('player-spinner').style.display = 'none';
+                if (!appState.playbackSuccessRecorded && appState.playbackStartAt > 0) {
+                    appState.playbackSuccessRecorded = true;
+                    Config.recordSourceSuccess(detail.source_id, Date.now() - appState.playbackStartAt);
+                    sortSourcesWithSpeedGuard();
+                }
             },
             onResolutionDetected: function (w, h) {
                 formatQualityBadge(w, h);
@@ -1667,6 +1741,7 @@
                 if (data && Array.isArray(data.sources) && data.sources.length) {
                     appState.sourcesMeta = data;
                     appState.sources = data.sources;
+                    sortSourcesWithSpeedGuard();
                     Config.setSourcesCache(data);
                     updateFeedBadge();
                 }
@@ -1680,6 +1755,7 @@
             }).catch(function () {})
         ]).then(function () {
             updateFeedBadge();
+            runGentleStartupProbe();
             if (appState.activeView === 'status') renderStatus();
             if (appState.activeView === 'browse' && !appState.browseInitialized) initBrowseIfNeeded();
             if (forceNetwork) {
@@ -1744,6 +1820,12 @@
             });
         });
         $('btn-retest-sources').addEventListener('click', retestSourcesLocally);
+        $('btn-reset-speedguard').addEventListener('click', function () {
+            Config.clearSpeedGuard();
+            sortSourcesWithSpeedGuard();
+            renderSourcesGrid();
+            showToast('已重置本機智慧選路紀錄');
+        });
         $('btn-save-feed-url').addEventListener('click', function () {
             Config.setFeedUrls($('feed-url-input').value);
             showToast('已儲存自訂清單網址');

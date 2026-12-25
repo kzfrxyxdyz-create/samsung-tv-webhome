@@ -112,6 +112,9 @@ def parse_first_m3u8(vod_play_from: str, vod_play_url: str) -> str:
 def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
     info: dict[str, Any] = {
         "m3u8_ok": False,
+        "ts_ok": False,
+        "ts_kbps": 0,
+        "ts_ttfb_ms": 0,
         "quality_tier": 0,      # 1080, 720, or 0 (single-variant unlabeled)
         "quality_label": "HD",
         "bitrate_kbps": 0,
@@ -146,10 +149,41 @@ def probe_m3u8_info(url: str, timeout: float = 6.0) -> dict[str, Any]:
                 info["quality_label"] = "480P"
         bw_matches = [int(x) for x in re.findall(r"BANDWIDTH=(\d+)", body, re.IGNORECASE)]
         if bw_matches:
-            # Ignore bogus tiny BANDWIDTH values like 128/404 from misconfigured sites
             valid_bw = [b for b in bw_matches if b >= 100_000]
             if valid_bw:
                 info["bitrate_kbps"] = max(valid_bw) // 1000
+
+        # Verify REAL video media segment (.ts / .m4s / disguised segment) is actually downloadable!
+        playlist_url = url
+        playlist_body = body
+        lines = [ln.strip() for ln in playlist_body.splitlines() if ln.strip() and not ln.startswith("#")]
+        if lines and ".m3u8" in lines[0].lower():
+            playlist_url = urllib.parse.urljoin(url, lines[0])
+            s_status, s_body = http_get_text(playlist_url, timeout=timeout, max_bytes=16_384)
+            if s_status == 200 and "#EXTM3U" in s_body.upper():
+                playlist_body = s_body
+                lines = [ln.strip() for ln in playlist_body.splitlines() if ln.strip() and not ln.startswith("#")]
+        if lines:
+            seg_url = urllib.parse.urljoin(playlist_url, lines[0])
+            seg_host = urllib.parse.urlparse(seg_url).hostname or ""
+            if seg_host:
+                info["cdn_host"] = seg_host
+                try:
+                    info["cdn_ip"] = socket.gethostbyname(seg_host)
+                except Exception:
+                    pass
+            t0 = time.monotonic()
+            req = urllib.request.Request(seg_url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
+                first = resp.read(8192)
+                ttfb_ms = int((time.monotonic() - t0) * 1000)
+                rest = resp.read(57344)  # total up to 64KB
+                total_bytes = len(first) + len(rest)
+                if resp.status == 200 and total_bytes >= 4096:
+                    dt_s = max(0.01, time.monotonic() - t0)
+                    info["ts_ok"] = True
+                    info["ts_ttfb_ms"] = ttfb_ms
+                    info["ts_kbps"] = int((total_bytes * 8 / 1000) / dt_s)
     except Exception:
         pass
     return info
@@ -180,15 +214,14 @@ def enrich_cdn_geoip(results: list[dict[str, Any]]) -> None:
     for r in results:
         cc = geo_map.get(r.get("cdn_ip", ""), "")
         r["cdn_country"] = cc or "OVERSEAS" if (r.get("cdn_ip") and not cc) else (cc or "")
-        # Default True only when explicitly not CN (or unknown fallback kept neutral)
         r["is_overseas"] = bool(cc and cc != "CN")
         tier = r.get("quality_tier", 0)
         q_pts = 300 if tier >= 1080 else (150 if tier == 0 else (50 if tier >= 720 else 10))
         ov_pts = 120 if r["is_overseas"] else 0
         bw_pts = min((r.get("bitrate_kbps") or 0) // 100, 50)
+        ts_pts = (150 + min((r.get("ts_kbps") or 0) // 200, 40)) if r.get("ts_ok") else 0
         lat_pen = (r.get("latency_ms") or 0) // 40
-        r["quality_score"] = q_pts + ov_pts + bw_pts - lat_pen
-        # Clean temporary internal field from public JSON
+        r["quality_score"] = q_pts + ov_pts + bw_pts + ts_pts - lat_pen
         r.pop("cdn_ip", None)
 
 
@@ -251,14 +284,17 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
     except Exception:
         pass
 
-    tag = "OK  " if m3u8_ok else "WARN"
-    print(f"[{tag}] {name}: {latency_ms}ms | m3u8={m3u8_ok} | {m3u8_info['quality_label']} | bw={m3u8_info['bitrate_kbps']}k | cats={len(categories)}")
+    tag = "TSOK" if m3u8_info["ts_ok"] else ("M3U8" if m3u8_ok else "WARN")
+    print(f"[{tag}] {name}: {latency_ms}ms | ts={m3u8_info['ts_ok']} ({m3u8_info['ts_kbps']}kbps) | {m3u8_info['quality_label']} | cats={len(categories)}")
     return {
         "id": sid,
         "name": name,
         "api": api,
         "latency_ms": latency_ms,
         "m3u8_ok": m3u8_ok,
+        "ts_ok": m3u8_info["ts_ok"],
+        "ts_kbps": m3u8_info["ts_kbps"],
+        "ts_ttfb_ms": m3u8_info["ts_ttfb_ms"],
         "quality_tier": m3u8_info["quality_tier"],
         "quality_label": m3u8_info["quality_label"],
         "bitrate_kbps": m3u8_info["bitrate_kbps"],
@@ -379,8 +415,8 @@ def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit:
 
 
 def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, updated_at_tw: str) -> dict[str, Any]:
-    # Prefer verified m3u8 + fast sources so posters load cleanly with zero Referer blocking
-    preferred = [s for s in healthy_sources if s["m3u8_ok"]] or healthy_sources
+    # Strictly prefer sources whose REAL .ts media segment verified cleanly!
+    preferred = [s for s in healthy_sources if s.get("ts_ok")] or [s for s in healthy_sources if s["m3u8_ok"]] or healthy_sources
     pool = preferred[:6]
 
     movies = collect_from_sources(pool, ("动作片", "動作片", "科幻片", "剧情片", "劇情片", "喜剧片", "喜劇片", "电影", "電影"), 12)
@@ -461,12 +497,13 @@ def main() -> int:
                 results.append(res)
 
     enrich_cdn_geoip(results)
-    # Quality-First + Overseas-CDN-First smart ranking!
-    results.sort(key=lambda x: (0 if x["m3u8_ok"] else 1, -x.get("quality_score", 0), x["latency_ms"]))
-    print("Top ranked sources (Quality-First + Overseas-First):")
+    # Real TS-verified FIRST -> Quality-First -> Overseas-CDN-First!
+    results.sort(key=lambda x: (0 if x.get("ts_ok") else (1 if x["m3u8_ok"] else 2), -x.get("quality_score", 0), x["latency_ms"]))
+    ts_verified = sum(1 for r in results if r.get("ts_ok"))
+    print(f"Top ranked sources ({ts_verified} real .ts verified):")
     for r in results[:8]:
         reg = r.get("cdn_country") or "?"
-        print(f"  - {r['name']}: score={r.get('quality_score')} | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms | m3u8={r['m3u8_ok']}")
+        print(f"  - {r['name']}: score={r.get('quality_score')} | ts={r.get('ts_ok')} ({r.get('ts_kbps')}k) | {r.get('quality_label')} | {reg} | {r['latency_ms']}ms")
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_tw = now_utc.astimezone(dt.timezone(dt.timedelta(hours=8)))
@@ -480,6 +517,7 @@ def main() -> int:
         "total_checked": len(seeds),
         "healthy_count": len(results),
         "m3u8_verified_count": m3u8_verified,
+        "ts_verified_count": ts_verified,
         "sources": results,
     }
     SOURCES_OUT.write_text(json.dumps(sources_payload, ensure_ascii=False, indent=2), encoding="utf-8")

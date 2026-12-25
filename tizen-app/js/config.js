@@ -2,7 +2,7 @@
 (function (window) {
     'use strict';
 
-    var CACHE_VERSION = 4;
+    var CACHE_VERSION = 5;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
@@ -16,7 +16,8 @@
         HISTORY: 'whtv_history',
         RECENT_SEARCHES: 'whtv_recent_searches',
         SKIP_GLOBAL: 'whtv_skip_global',
-        SKIP_SHOWS: 'whtv_skip_shows'
+        SKIP_SHOWS: 'whtv_skip_shows',
+        SPEEDGUARD: 'whtv_speedguard'
     };
 
     var MAX_HISTORY = 40;
@@ -204,6 +205,51 @@
         safeSet(KEYS.SKIP_SHOWS, shows);
     }
 
+    // Web SpeedGuard — local TV-side EWMA latency + 30-minute failure cooldown (adapted for Beijian ISP)
+    var COOLDOWN_MS = 30 * 60 * 1000;
+
+    function getSpeedGuardMap() {
+        var map = safeGet(KEYS.SPEEDGUARD, {});
+        return (map && typeof map === 'object') ? map : {};
+    }
+
+    function recordSourceSuccess(sourceId, startupMs) {
+        if (!sourceId) return;
+        var map = getSpeedGuardMap();
+        var cur = map[sourceId] || { ewmaMs: 0, successes: 0, failures: 0, cooldownUntil: 0, lastUpdated: 0 };
+        var sample = Math.max(50, Math.min(20000, Math.round(startupMs || 500)));
+        cur.ewmaMs = cur.ewmaMs > 0 ? Math.round(cur.ewmaMs * 0.65 + sample * 0.35) : sample;
+        cur.successes = (cur.successes || 0) + 1;
+        cur.cooldownUntil = 0;
+        cur.lastUpdated = Date.now();
+        map[sourceId] = cur;
+        safeSet(KEYS.SPEEDGUARD, map);
+    }
+
+    function recordSourceFailure(sourceId) {
+        if (!sourceId) return;
+        var map = getSpeedGuardMap();
+        var cur = map[sourceId] || { ewmaMs: 0, successes: 0, failures: 0, cooldownUntil: 0, lastUpdated: 0 };
+        cur.failures = (cur.failures || 0) + 1;
+        cur.ewmaMs = cur.ewmaMs > 0 ? Math.round(cur.ewmaMs * 1.5) : 5000;
+        cur.cooldownUntil = Date.now() + COOLDOWN_MS;
+        cur.lastUpdated = Date.now();
+        map[sourceId] = cur;
+        safeSet(KEYS.SPEEDGUARD, map);
+    }
+
+    function getCooldownRemainMin(sourceId) {
+        var map = getSpeedGuardMap();
+        var entry = map[sourceId];
+        if (!entry || !entry.cooldownUntil) return 0;
+        var diff = entry.cooldownUntil - Date.now();
+        return diff > 0 ? Math.ceil(diff / 60000) : 0;
+    }
+
+    function clearSpeedGuard() {
+        safeSet(KEYS.SPEEDGUARD, {});
+    }
+
     window.WHTVConfig = {
         DEFAULT_SOURCES_URL: DEFAULT_SOURCES_URL,
         DEFAULT_HOME_URL: DEFAULT_HOME_URL,
@@ -228,6 +274,11 @@
         getGlobalSkip: getGlobalSkip,
         setGlobalSkip: setGlobalSkip,
         getSkipConfigForTitle: getSkipConfigForTitle,
-        setShowSkipOverride: setShowSkipOverride
+        setShowSkipOverride: setShowSkipOverride,
+        getSpeedGuardMap: getSpeedGuardMap,
+        recordSourceSuccess: recordSourceSuccess,
+        recordSourceFailure: recordSourceFailure,
+        getCooldownRemainMin: getCooldownRemainMin,
+        clearSpeedGuard: clearSpeedGuard
     };
 })(window);
