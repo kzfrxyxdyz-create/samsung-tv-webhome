@@ -375,6 +375,15 @@
         return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
     }
 
+    // Always release AVPlay RAM buffer immediately when user leaves app or switches away
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            stop();
+        }
+    });
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('beforeunload', stop);
+
     window.WHTVPlayer = {
         play: play,
         stop: stop,
