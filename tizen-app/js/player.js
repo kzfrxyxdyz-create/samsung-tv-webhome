@@ -52,9 +52,9 @@
         clearWatchdog();
         state.watchdog = setTimeout(function () {
             if (state.callbacks.onError) {
-                state.callbacks.onError('播放連線逾時（15秒），建議切換其他片源');
+                state.callbacks.onError('連線逾時（18秒）');
             }
-        }, 15000);
+        }, 18000);
     }
 
     function applyPendingResume() {
@@ -157,6 +157,7 @@
                         if (state.callbacks.onBufferingStart) state.callbacks.onBufferingStart();
                     },
                     onbufferingprogress: function (percent) {
+                        if (percent && percent > 0) clearWatchdog();
                         if (state.callbacks.onBufferingProgress) state.callbacks.onBufferingProgress(percent);
                     },
                     onbufferingcomplete: function () {

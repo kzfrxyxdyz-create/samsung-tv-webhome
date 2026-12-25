@@ -81,6 +81,14 @@
         osdVisible: true,
         playerToolbarMode: false,
         scrubHudTimer: null,
+        failoverTimer: null,
+        failoverState: {
+            triedKeys: {},
+            sameSourceRetries: 0,
+            totalSwitches: 0,
+            searchAttempted: false,
+            healthySinceMs: 0
+        },
         backExitArmed: false,
         backExitTimer: null,
         toastTimer: null,
@@ -929,8 +937,8 @@
         });
     }
 
-    function searchAlternatesFor(item) {
-        return Api.searchAllSources(appState.sources, item.title, 4).then(function (matches) {
+    function searchAlternatesFor(item, maxSources) {
+        return Api.searchAllSources(appState.sources, item.title, maxSources || 5).then(function (matches) {
             var targetTitle = (item.title || '').toLowerCase().trim();
             var filtered = matches.filter(function (m) {
                 var mt = (m.title || '').toLowerCase().trim();
@@ -942,9 +950,19 @@
                 if (aExact !== bExact) return aExact - bExact;
                 return (a.source_latency || 9999) - (b.source_latency || 9999);
             });
-            appState.detailAlternates = filtered;
+            // Merge without losing current item if already loaded
+            var seen = {};
+            var merged = [];
+            (filtered || []).concat(appState.detailAlternates || []).forEach(function (alt) {
+                var k = alt.source_id + ':' + alt.vod_id;
+                if (!seen[k]) {
+                    seen[k] = true;
+                    merged.push(alt);
+                }
+            });
+            appState.detailAlternates = merged;
             renderDetailSourceSwitcher();
-            return filtered;
+            return merged;
         });
     }
 
@@ -1109,14 +1127,129 @@
         });
     }
 
-    function startPlayback(epIdx, resumeSec) {
+    function resetFailoverSession() {
+        clearTimeout(appState.failoverTimer);
+        appState.failoverState = {
+            triedKeys: {},
+            sameSourceRetries: 0,
+            totalSwitches: 0,
+            searchAttempted: false,
+            healthySinceMs: 0
+        };
+    }
+
+    function pickNextUntriedAlternate(currentKey) {
+        var alts = appState.detailAlternates || [];
+        for (var i = 0; i < alts.length; i++) {
+            var k = alts[i].source_id + ':' + alts[i].vod_id;
+            if (k !== currentKey && !appState.failoverState.triedKeys[k] && alts[i].episodes && alts[i].episodes.length > 0) {
+                return alts[i];
+            }
+        }
+        return null;
+    }
+
+    function showFinalPlaybackError() {
+        $('player-spinner').style.display = 'none';
+        $('player-scrub-hud').style.display = 'none';
+        var errTitle = document.querySelector('#player-error .error-title');
+        if (errTitle) errTitle.textContent = '暫時連不上影片線路';
+        $('player-error-msg').textContent = '已自動嘗試重新連線並切換其他來源，請按「確定鍵」再試一次或返回換部片看';
+        $('player-error').style.display = 'block';
+        showOsd(false);
+        setToolbarMode(true);
+        Nav.setFocus($('player-retry-btn'), false);
+    }
+
+    function handleAutoPlaybackRecovery(epIdx) {
+        var detail = appState.detailItem;
+        if (!detail || $('player-view').style.display === 'none') return;
+
+        clearTimeout(appState.failoverTimer);
+        var fs = appState.failoverState;
+        var st = Player.getState();
+        var keepSec = Math.max(0, Math.floor((st.lastKnownMs || st.currentMs || 0) / 1000));
+        var curKey = detail.source_id + ':' + detail.vod_id;
+
+        // Keep UI calm (loading spinner only, NO scary red error dialog yet!)
+        $('player-error').style.display = 'none';
+        $('player-scrub-hud').style.display = 'none';
+        $('player-spinner').style.display = 'flex';
+
+        // Step A: Silent 1-time quick retry on current line to survive momentary hiccups
+        if (fs.sameSourceRetries < 1) {
+            fs.sameSourceRetries++;
+            $('player-spinner-text').textContent = '網路稍微波動，正在自動重新連線…';
+            appState.failoverTimer = setTimeout(function () {
+                if ($('player-view').style.display === 'none') return;
+                startPlayback(epIdx, keepSec, true);
+            }, 1000);
+            return;
+        }
+
+        // Step B: Mark current line tried & automatically failover to next healthy source
+        fs.triedKeys[curKey] = true;
+
+        if (fs.totalSwitches >= 5) {
+            showFinalPlaybackError();
+            return;
+        }
+
+        function switchToAlt(nextAlt) {
+            if ($('player-view').style.display === 'none') return;
+            fs.totalSwitches++;
+            fs.sameSourceRetries = 0;
+            fs.triedKeys[nextAlt.source_id + ':' + nextAlt.vod_id] = true;
+            var keepEp = Math.min(epIdx, nextAlt.episodes.length - 1);
+            $('player-spinner-text').textContent = '正在自動切換至「' + nextAlt.source_name + '」繼續播放…';
+            showToast('已自動切換線路：' + nextAlt.source_name, 2600);
+            appState.failoverTimer = setTimeout(function () {
+                if ($('player-view').style.display === 'none') return;
+                renderDetailUI(nextAlt, false);
+                startPlayback(keepEp, keepSec, true);
+            }, 500);
+        }
+
+        var nextAlt = pickNextUntriedAlternate(curKey);
+        if (nextAlt) {
+            switchToAlt(nextAlt);
+            return;
+        }
+
+        // Search up to 8 fastest healthy sources on-demand if alternates aren't loaded yet
+        if (!fs.searchAttempted) {
+            fs.searchAttempted = true;
+            $('player-spinner-text').textContent = '正在自動尋找其他順暢線路…';
+            searchAlternatesFor(detail, 8).then(function () {
+                if ($('player-view').style.display === 'none') return;
+                var found = pickNextUntriedAlternate(curKey);
+                if (found) {
+                    switchToAlt(found);
+                } else {
+                    showFinalPlaybackError();
+                }
+            }).catch(function () {
+                showFinalPlaybackError();
+            });
+            return;
+        }
+
+        showFinalPlaybackError();
+    }
+
+    function startPlayback(epIdx, resumeSec, isAutoRecovery) {
         var ep = appState.detailEpisodes[epIdx];
         var detail = appState.detailItem;
         if (!ep || !detail) return;
 
-        appState.prevFocusBeforePlayer = Nav.getCurrent();
+        if (!isAutoRecovery) {
+            resetFailoverSession();
+            appState.prevFocusBeforePlayer = Nav.getCurrent();
+        }
+        clearTimeout(appState.failoverTimer);
         appState.playerEpIndex = epIdx;
         appState.lastSavedSec = -1;
+        appState.failoverState.healthySinceMs = 0;
 
         var startPos = Math.max(0, Math.floor(resumeSec || 0));
 
@@ -1124,9 +1257,11 @@
         $('player-error').style.display = 'none';
         $('player-scrub-hud').style.display = 'none';
         $('player-spinner').style.display = 'flex';
-        $('player-spinner-text').textContent = startPos > 5
-            ? ('正在從 ' + Player.formatTime(startPos * 1000) + ' 續播…')
-            : ('正在連線 ' + (detail.source_name || '') + '…');
+        if (!isAutoRecovery) {
+            $('player-spinner-text').textContent = startPos > 5
+                ? ('正在從 ' + Player.formatTime(startPos * 1000) + ' 續播…')
+                : ('正在連線 ' + (detail.source_name || '') + '…');
+        }
         $('osd-title').textContent = detail.title;
         $('osd-subtitle').textContent = (detail.source_name || '') + ' · ' + ep.name;
         $('ctrl-toggle').textContent = '⏸ 暫停';
@@ -1185,6 +1320,14 @@
             onTimeUpdate: function (curMs, durMs) {
                 updateProgressBarUI(curMs, durMs);
 
+                // Reset retry allowance after 15s of healthy continuous playback
+                var now = Date.now();
+                if (!appState.failoverState.healthySinceMs) {
+                    appState.failoverState.healthySinceMs = now;
+                } else if (now - appState.failoverState.healthySinceMs > 15000) {
+                    appState.failoverState.sameSourceRetries = 0;
+                }
+
                 var sec = Math.floor(curMs / 1000);
                 if (sec > 3 && Math.abs(sec - appState.lastSavedSec) >= 5) {
                     appState.lastSavedSec = sec;
@@ -1200,14 +1343,8 @@
                     closePlayer();
                 }
             },
-            onError: function (msg) {
-                $('player-spinner').style.display = 'none';
-                $('player-scrub-hud').style.display = 'none';
-                $('player-error-msg').textContent = msg;
-                $('player-error').style.display = 'block';
-                showOsd(false);
-                setToolbarMode(true);
-                Nav.setFocus($('player-failover-btn'), false);
+            onError: function () {
+                handleAutoPlaybackRecovery(epIdx);
             }
         });
     }
@@ -1239,6 +1376,7 @@
         persistCurrentPlaybackProgress();
         clearTimeout(appState.osdTimer);
         clearTimeout(appState.scrubHudTimer);
+        clearTimeout(appState.failoverTimer);
         setToolbarMode(false);
         Player.stop();
         $('player-view').style.display = 'none';
