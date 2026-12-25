@@ -2,6 +2,8 @@
 """
 WebHomeTV Lite — Auto VOD Source Checker & Home Poster Wall Generator
 Pure Python 3.12 stdlib (zero external pip dependencies).
+Builds dist/sources.json (all non-NSFW categories preserved) and dist/home.json
+using direct VOD CDN poster URLs (no Douban hotlink 418 failures on Tizen TV).
 """
 from __future__ import annotations
 
@@ -9,11 +11,9 @@ import concurrent.futures
 import datetime as dt
 import html
 import json
-import os
 import re
 import ssl
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -31,7 +31,8 @@ UA = (
 )
 
 NSFW_RE = re.compile(
-    r"福利|倫理|伦理|理论|理論|寫真|写真|午夜|三级|三級|情色|里番|里蕃|(?<![A-Za-z])AV(?![A-Za-z])|成人|色情|美女|主播|解说|解說|预告|預告",
+    r"福利|倫理|伦理|理论|理論|寫真|写真|午夜|三级|三級|情色|里番|里蕃|(?<![A-Za-z])AV(?![A-Za-z])|"
+    r"成人|色情|美女|主播|解说|解說|预告|預告|擦边|擦邊|短剧|短劇|资讯|資訊|公告|头条|頭條|AI漫剧|AI漫劇",
     re.IGNORECASE,
 )
 
@@ -48,7 +49,12 @@ def make_ssl_ctx() -> ssl.SSLContext:
 SSL_CTX = make_ssl_ctx()
 
 
-def http_get_text(url: str, timeout: float = 8.0, headers: dict[str, str] | None = None, max_bytes: int = 2_000_000) -> tuple[int, str]:
+def http_get_text(
+    url: str,
+    timeout: float = 8.0,
+    headers: dict[str, str] | None = None,
+    max_bytes: int = 2_000_000,
+) -> tuple[int, str]:
     req_headers = {"User-Agent": UA, "Accept": "application/json,text/plain,*/*"}
     if headers:
         req_headers.update(headers)
@@ -180,7 +186,7 @@ def check_source(seed: dict[str, Any]) -> dict[str, Any] | None:
         "m3u8_ok": m3u8_ok,
         "sample_count": len(items),
         "latest_time": latest_time,
-        "categories": categories[:24],
+        "categories": categories,  # Keep ALL clean categories (no [:24] truncation!)
     }
 
 
@@ -190,18 +196,21 @@ def normalize_vod_item(item: dict[str, Any], source: dict[str, Any]) -> dict[str
     pic = str(item.get("vod_pic") or "").strip()
     if not title or is_nsfw_text(title, type_name):
         return None
+    if not pic.startswith(("http://", "https://")) or "doubanio.com" in pic.lower():
+        return None
     if not parse_first_m3u8(item.get("vod_play_from", ""), item.get("vod_play_url", "")):
         return None
-    if not pic.startswith(("http://", "https://")):
-        pic = ""
     score = clean_text(item.get("vod_douban_score") or item.get("vod_score") or "", 10)
     if score in ("0", "0.0", "0.00"):
         score = ""
+    year = clean_text(item.get("vod_year"), 8)
+    if year in ("0", "未知"):
+        year = ""
     return {
         "title": title,
         "pic": pic,
         "remarks": clean_text(item.get("vod_remarks"), 24),
-        "year": clean_text(item.get("vod_year"), 8),
+        "year": year,
         "area": clean_text(item.get("vod_area"), 16),
         "score": score,
         "type_name": type_name,
@@ -212,58 +221,20 @@ def normalize_vod_item(item: dict[str, Any], source: dict[str, Any]) -> dict[str
     }
 
 
-def fetch_douban_section(kind: str, tag: str, section_title: str, limit: int = 16) -> list[dict[str, Any]]:
-    url = (
-        f"https://movie.douban.com/j/search_subjects"
-        f"?type={urllib.parse.quote(kind)}&tag={urllib.parse.quote(tag)}"
-        f"&sort=recommend&page_limit={limit}&page_start=0"
-    )
-    try:
-        status, text = http_get_text(
-            url,
-            timeout=6.0,
-            headers={"Referer": "https://movie.douban.com/"},
-        )
-        if status != 200:
-            return []
-        data = json.loads(text)
-        subjects = data.get("subjects")
-        if not isinstance(subjects, list):
-            return []
-        out: list[dict[str, Any]] = []
-        for s in subjects:
-            title = clean_text(s.get("title"), 60)
-            if not title or is_nsfw_text(title):
-                continue
-            rate = clean_text(s.get("rate"), 8)
-            out.append({
-                "title": title,
-                "pic": str(s.get("cover") or "").strip(),
-                "remarks": f"豆瓣 {rate}" if rate else ("新" if s.get("is_new") else ""),
-                "year": "",
-                "area": "",
-                "score": rate,
-                "type_name": section_title,
-                "blurb": "",
-                "source_id": "",
-                "source_name": "豆瓣熱播",
-                "vod_id": "",
-            })
-        return out
-    except Exception:
-        return []
-
-
 def match_category_ids(categories: list[dict[str, Any]], keywords: tuple[str, ...]) -> list[Any]:
-    ids: list[Any] = []
+    # Prefer exact matches first, then substring matches
+    exact: list[Any] = []
+    partial: list[Any] = []
     for c in categories:
         cname = c.get("name", "")
-        if any(kw in cname for kw in keywords):
-            ids.append(c["id"])
-    return ids
+        if any(cname == kw for kw in keywords):
+            exact.append(c["id"])
+        elif any(kw in cname for kw in keywords):
+            partial.append(c["id"])
+    return exact + partial
 
 
-def fetch_vod_section(source: dict[str, Any], type_id: Any | None = None, limit: int = 18) -> list[dict[str, Any]]:
+def fetch_vod_section(source: dict[str, Any], type_id: Any | None = None, limit: int = 12) -> list[dict[str, Any]]:
     query: dict[str, Any] = {"ac": "detail", "pg": 1}
     if type_id is not None:
         query["t"] = type_id
@@ -288,84 +259,92 @@ def fetch_vod_section(source: dict[str, Any], type_id: Any | None = None, limit:
         return []
 
 
+def collect_from_sources(
+    sources: list[dict[str, Any]],
+    keywords: tuple[str, ...],
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for src in sources:
+        cids = match_category_ids(src.get("categories", []), keywords)
+        if not cids:
+            continue
+        rows = fetch_vod_section(src, type_id=cids[0], limit=limit)
+        for row in rows:
+            if row["title"] in seen:
+                continue
+            seen.add(row["title"])
+            merged.append(row)
+            if len(merged) >= limit:
+                return merged
+    return merged
+
+
+def merge_pair(first: list[dict[str, Any]], second: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    # Interleave 1:1 so mixed rows feel balanced
+    max_len = max(len(first), len(second))
+    for i in range(max_len):
+        for lst in (first, second):
+            if i < len(lst):
+                item = lst[i]
+                if item["title"] not in seen:
+                    seen.add(item["title"])
+                    out.append(item)
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
 def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, updated_at_tw: str) -> dict[str, Any]:
-    top_source = next((s for s in healthy_sources if s["m3u8_ok"]), healthy_sources[0])
-    alt_sources = [s for s in healthy_sources if s["m3u8_ok"]][:4] or healthy_sources[:4]
+    # Prefer verified m3u8 + fast sources so posters load cleanly with zero Referer blocking
+    preferred = [s for s in healthy_sources if s["m3u8_ok"]] or healthy_sources
+    pool = preferred[:6]
 
-    # Try Douban trending first (gracefully falls back to VOD APIs if blocked)
-    douban_tasks = {
-        "movie": ("movie", "热门", "熱門電影"),
-        "tv": ("tv", "热门", "熱門戲劇"),
-        "anime": ("tv", "日本动画", "熱門動漫"),
-        "variety": ("tv", "综艺", "熱門綜藝"),
-    }
-    douban_results: dict[str, list[dict[str, Any]]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futs = {
-            key: pool.submit(fetch_douban_section, k, t, st, 16)
-            for key, (k, t, st) in douban_tasks.items()
-        }
-        for key, fut in futs.items():
-            try:
-                douban_results[key] = fut.result()
-            except Exception:
-                douban_results[key] = []
+    movies = collect_from_sources(pool, ("动作片", "動作片", "科幻片", "剧情片", "劇情片", "喜剧片", "喜劇片", "电影", "電影"), 12)
+    cn_dramas = collect_from_sources(pool, ("内地剧", "內地劇", "大陆剧", "大陸劇", "国产剧", "國產劇"), 12)
+    kr_dramas = collect_from_sources(pool, ("韩剧", "韓劇", "韩国剧", "韓國劇"), 8)
+    jp_dramas = collect_from_sources(pool, ("日剧", "日劇", "日本剧", "日本劇"), 8)
+    tw_dramas = collect_from_sources(pool, ("台湾剧", "台灣劇"), 8)
+    hk_dramas = collect_from_sources(pool, ("香港剧", "香港劇", "港澳剧", "港澳劇"), 8)
+    us_dramas = collect_from_sources(pool, ("欧美剧", "歐美劇"), 12)
+    anime = collect_from_sources(pool, ("日本动漫", "日本動漫", "动漫", "動漫", "动画片", "動畫片"), 12)
+    variety = collect_from_sources(pool, ("综艺", "綜藝", "大陆综艺", "日韩综艺", "港台综艺"), 12)
 
-    def fallback_from_vod(keywords: tuple[str, ...], limit: int = 16) -> list[dict[str, Any]]:
-        for src in alt_sources:
-            cids = match_category_ids(src.get("categories", []), keywords)
-            for cid in cids[:2]:
-                rows = fetch_vod_section(src, type_id=cid, limit=limit)
-                if len(rows) >= 6:
-                    return rows
-        return fetch_vod_section(top_source, type_id=None, limit=limit)
-
-    movies_vod = fallback_from_vod(("电影", "電影", "动作", "動作", "剧情", "劇情", "科幻", "喜剧", "喜劇"), 18)
-    dramas_vod = fallback_from_vod(("连续剧", "連續劇", "剧", "劇", "国产", "國產", "欧美", "歐美", "韩剧", "韓劇"), 18)
-    anime_vod = fallback_from_vod(("动漫", "動漫", "动画", "動畫", "番"), 18)
-    variety_vod = fallback_from_vod(("综艺", "綜藝"), 18)
-    latest_vod = fetch_vod_section(top_source, type_id=None, limit=20)
-
-    def merge_section(douban_items: list[dict[str, Any]], vod_items: list[dict[str, Any]], max_items: int = 18) -> list[dict[str, Any]]:
-        # Prefer VOD items that already have direct vod_id + blurb, or Douban if rich.
-        # Keep Douban rows tagged clearly so TV can auto-search across sources on click.
-        if len(douban_items) >= 8:
-            merged: list[dict[str, Any]] = []
-            seen: set[str] = set()
-            for item in douban_items + vod_items:
-                t = item["title"]
-                if t in seen:
-                    continue
-                seen.add(t)
-                merged.append(item)
-                if len(merged) >= max_items:
-                    break
-            return merged
-        return vod_items[:max_items]
+    kr_jp = merge_pair(kr_dramas, jp_dramas, 12)
+    tw_hk = merge_pair(tw_dramas, hk_dramas, 12)
 
     sections = [
-        {"id": "movies", "title": "熱門電影", "items": merge_section(douban_results.get("movie", []), movies_vod)},
-        {"id": "dramas", "title": "熱門戲劇", "items": merge_section(douban_results.get("tv", []), dramas_vod)},
-        {"id": "anime", "title": "熱門動漫", "items": merge_section(douban_results.get("anime", []), anime_vod)},
-        {"id": "variety", "title": "熱門綜藝", "items": merge_section(douban_results.get("variety", []), variety_vod)},
-        {"id": "latest", "title": "最新更新", "items": latest_vod},
+        {"id": "movies", "title": "熱門電影", "items": movies},
+        {"id": "cn_drama", "title": "大陸劇", "items": cn_dramas},
+        {"id": "kr_jp", "title": "韓劇 / 日劇", "items": kr_jp},
+        {"id": "tw_hk", "title": "台劇 / 港劇", "items": tw_hk},
+        {"id": "us_drama", "title": "歐美劇", "items": us_dramas},
+        {"id": "anime", "title": "熱門動漫", "items": anime},
+        {"id": "variety", "title": "熱門綜藝", "items": variety},
     ]
 
-    # Pick a rich hero spotlight (prefer item with poster + blurb + direct vod_id)
+    sections = [s for s in sections if s["items"]]
+
+    # Pick hero spotlight with poster + blurb + recent year
     hero_candidates = [
-        x for x in (latest_vod + movies_vod + dramas_vod)
-        if x.get("pic") and x.get("title")
+        x for x in (movies + cn_dramas + kr_jp + tw_hk + us_dramas)
+        if x.get("pic") and x.get("blurb")
     ]
-    hero_candidates.sort(key=lambda x: (1 if x.get("blurb") else 0, 1 if x.get("score") else 0), reverse=True)
-    hero = hero_candidates[0] if hero_candidates else (sections[0]["items"][0] if sections[0]["items"] else None)
+    hero_candidates.sort(
+        key=lambda x: (x.get("year") or "0", 1 if x.get("score") else 0),
+        reverse=True,
+    )
+    hero = hero_candidates[0] if hero_candidates else (sections[0]["items"][0] if sections else None)
 
-    douban_ok = any(len(v) >= 8 for v in douban_results.values())
     return {
         "updated_at": updated_at,
         "updated_at_tw": updated_at_tw,
-        "douban_used": douban_ok,
+        "douban_used": False,
         "hero": hero,
-        "sections": [s for s in sections if s["items"]],
+        "sections": sections,
     }
 
 
@@ -408,10 +387,7 @@ def main() -> int:
     home_payload = build_home_feed(results, updated_at, updated_at_tw)
     HOME_OUT.write_text(json.dumps(home_payload, ensure_ascii=False, indent=2), encoding="utf-8")
     total_cards = sum(len(s["items"]) for s in home_payload["sections"])
-    print(
-        f"Saved {HOME_OUT} (douban_used={home_payload['douban_used']}, "
-        f"sections={len(home_payload['sections'])}, cards={total_cards})"
-    )
+    print(f"Saved {HOME_OUT} (sections={len(home_payload['sections'])}, cards={total_cards})")
     return 0
 
 

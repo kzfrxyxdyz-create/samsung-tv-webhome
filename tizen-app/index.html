@@ -50,14 +50,33 @@
             <div id="home-rows" class="home-rows"></div>
         </section>
 
-        <!-- BROWSE VIEW -->
+        <!-- BROWSE VIEW (MyRenren-style multi-row filter matrix) -->
         <section id="view-browse" class="view">
-            <div class="section-header">
-                <h2>分類片庫</h2>
-                <span class="muted-text" id="browse-summary">選擇來源與分類瀏覽最新影片</span>
+            <div class="filter-matrix" id="filter-matrix">
+                <div class="filter-row">
+                    <span class="filter-label">類型</span>
+                    <div class="filter-pills" id="filter-type"></div>
+                </div>
+                <div class="filter-row">
+                    <span class="filter-label">地區</span>
+                    <div class="filter-pills" id="filter-region"></div>
+                </div>
+                <div class="filter-row">
+                    <span class="filter-label">劇情</span>
+                    <div class="filter-pills" id="filter-genre"></div>
+                </div>
+                <div class="filter-row">
+                    <span class="filter-label">年份</span>
+                    <div class="filter-pills" id="filter-year"></div>
+                </div>
+                <div class="filter-row">
+                    <span class="filter-label">線路</span>
+                    <div class="filter-pills" id="filter-source"></div>
+                </div>
             </div>
-            <div class="pill-row" id="browse-sources"></div>
-            <div class="pill-row" id="browse-categories"></div>
+            <div class="browse-status-bar">
+                <span class="muted-text" id="browse-summary">選擇分類、地區、劇情或年份瀏覽最新影片</span>
+            </div>
             <div id="browse-grid" class="poster-grid"></div>
             <div class="load-more-wrap">
                 <button id="browse-load-more" class="btn btn-secondary focusable">載入更多</button>

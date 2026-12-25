@@ -1,4 +1,4 @@
-/* WebHomeTV Lite — Samsung TV Remote & Geometric Spatial Navigation */
+/* WebHomeTV Lite v2 — Fast Zone-Aware Samsung TV Remote Navigation */
 (function (window) {
     'use strict';
 
@@ -6,7 +6,8 @@
     var handlers = {
         onBack: function () {},
         onMedia: function () {},
-        onUserActivity: function () {}
+        onUserActivity: function () {},
+        onArrowOverride: null
     };
 
     function registerTvKeys() {
@@ -21,45 +22,65 @@
         } catch (e) {}
     }
 
-    function getScopeRoot() {
+    function isFastVisible(el) {
+        return !!(el && !el.disabled && el.offsetParent !== null);
+    }
+
+    function getOverlayMode() {
         var player = document.getElementById('player-view');
         if (player && player.style.display !== 'none') {
             var errBox = document.getElementById('player-error');
-            if (errBox && errBox.style.display !== 'none') return errBox;
-            return document.getElementById('player-osd') || player;
+            if (errBox && errBox.style.display !== 'none') return { mode: 'overlay', root: errBox };
+            return { mode: 'overlay', root: document.getElementById('player-osd') || player };
         }
         var modal = document.getElementById('detail-modal');
-        if (modal && modal.style.display !== 'none') return modal;
-        return document.body;
+        if (modal && modal.style.display !== 'none') return { mode: 'overlay', root: modal };
+        return { mode: 'main', root: null };
     }
 
-    function isVisible(el) {
-        if (!el || el.disabled) return false;
-        var rect = el.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return false;
-        var node = el;
-        while (node && node !== document.body) {
-            var style = window.getComputedStyle(node);
-            if (style.display === 'none' || style.visibility === 'hidden') return false;
-            node = node.parentElement;
+    function getActiveViewEl() {
+        return document.querySelector('.view.active');
+    }
+
+    function getVisibleFocusablesIn(container) {
+        if (!container) return [];
+        var raw = container.querySelectorAll('.focusable');
+        var out = [];
+        for (var i = 0; i < raw.length; i++) {
+            if (isFastVisible(raw[i])) out.push(raw[i]);
         }
-        return true;
+        return out;
     }
 
-    function getFocusables() {
-        var scope = getScopeRoot();
-        var candidates = scope.querySelectorAll('.focusable');
-        var list = [];
-        for (var i = 0; i < candidates.length; i++) {
-            var el = candidates[i];
-            if (scope === document.body) {
-                var activeView = el.closest('.view');
-                if (activeView && !activeView.classList.contains('active')) continue;
-                if (el.closest('#detail-modal') || el.closest('#player-view')) continue;
+    function ensureVisible(el) {
+        if (!el) return;
+
+        // Horizontal scroll inside .poster-row or .filter-pills (instant, zero jitter)
+        var hScroller = el.closest('.poster-row, .filter-pills');
+        if (hScroller) {
+            var sRect = hScroller.getBoundingClientRect();
+            var eRect = el.getBoundingClientRect();
+            var hPad = 48;
+            if (eRect.left < sRect.left + hPad) {
+                hScroller.scrollLeft -= (sRect.left + hPad - eRect.left);
+            } else if (eRect.right > sRect.right - hPad) {
+                hScroller.scrollLeft += (eRect.right - (sRect.right - hPad));
             }
-            if (isVisible(el)) list.push(el);
         }
-        return list;
+
+        // Vertical scroll inside #app-main or #detail-modal (instant, zero jitter)
+        var vScroller = el.closest('#detail-modal') || el.closest('#app-main');
+        if (vScroller) {
+            var vRect = vScroller.getBoundingClientRect();
+            var elRect = el.getBoundingClientRect();
+            var topPad = 44;
+            var botPad = 54;
+            if (elRect.top < vRect.top + topPad) {
+                vScroller.scrollTop -= (vRect.top + topPad - elRect.top);
+            } else if (elRect.bottom > vRect.bottom - botPad) {
+                vScroller.scrollTop += (elRect.bottom - (vRect.bottom - botPad));
+            }
+        }
     }
 
     function setFocus(el, shouldScroll) {
@@ -69,49 +90,31 @@
         }
         currentEl = el;
         currentEl.classList.add('focused');
-        if (el.tagName === 'INPUT') {
-            // Keep non-editing until Enter pressed on TV remote
-        } else {
-            try { el.focus({ preventScroll: true }); } catch (e) {}
-        }
         if (shouldScroll !== false) {
-            try {
-                el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-            } catch (e) {
-                try { el.scrollIntoView(false); } catch (e2) {}
-            }
+            ensureVisible(el);
         }
     }
 
     function focusFirstIn(container) {
-        if (!container) return;
-        var list = container.querySelectorAll('.focusable');
-        for (var i = 0; i < list.length; i++) {
-            if (isVisible(list[i])) {
-                setFocus(list[i]);
-                return list[i];
-            }
+        var list = getVisibleFocusablesIn(container);
+        if (list.length) {
+            setFocus(list[0], false);
+            return list[0];
         }
         return null;
     }
 
-    function findNext(dir) {
-        var list = getFocusables();
-        if (!list.length) return null;
-        if (!currentEl || list.indexOf(currentEl) === -1) {
-            return list[0];
-        }
-
-        var from = currentEl.getBoundingClientRect();
+    function pickBest(fromEl, candidates, dir) {
+        if (!candidates.length) return null;
+        var from = fromEl.getBoundingClientRect();
         var fcX = from.left + from.width / 2;
         var fcY = from.top + from.height / 2;
-
         var best = null;
         var bestScore = Infinity;
 
-        for (var i = 0; i < list.length; i++) {
-            var cand = list[i];
-            if (cand === currentEl) continue;
+        for (var i = 0; i < candidates.length; i++) {
+            var cand = candidates[i];
+            if (cand === fromEl) continue;
             var r = cand.getBoundingClientRect();
             var ccX = r.left + r.width / 2;
             var ccY = r.top + r.height / 2;
@@ -123,26 +126,25 @@
             var secondary = 0;
 
             if (dir === 'right') {
-                valid = dx > 6;
+                valid = dx > 4;
                 primary = dx;
                 secondary = Math.abs(dy);
             } else if (dir === 'left') {
-                valid = dx < -6;
+                valid = dx < -4;
                 primary = -dx;
                 secondary = Math.abs(dy);
             } else if (dir === 'down') {
-                valid = dy > 6;
+                valid = dy > 10;
                 primary = dy;
                 secondary = Math.abs(dx);
             } else if (dir === 'up') {
-                valid = dy < -6;
+                valid = dy < -10;
                 primary = -dy;
                 secondary = Math.abs(dx);
             }
             if (!valid) continue;
 
-            // Strongly prefer aligned elements on the same row/column
-            var weight = (dir === 'left' || dir === 'right') ? 3.2 : 2.1;
+            var weight = (dir === 'left' || dir === 'right') ? 4.0 : 1.6;
             var score = primary + secondary * weight;
             if (score < bestScore) {
                 bestScore = score;
@@ -152,6 +154,98 @@
         return best;
     }
 
+    function findRowContainer(el) {
+        return el.closest('.poster-row, .filter-pills, .hero-actions, .search-bar-row, .setting-actions, .detail-actions, .pill-row, .osd-controls, .error-actions');
+    }
+
+    function moveMain(dir) {
+        var topbar = document.getElementById('topbar');
+        var activeView = getActiveViewEl();
+        var inTopbar = currentEl && topbar && topbar.contains(currentEl);
+
+        if (inTopbar) {
+            var navBtns = getVisibleFocusablesIn(topbar);
+            if (dir === 'left' || dir === 'right') {
+                var idx = navBtns.indexOf(currentEl);
+                if (idx !== -1) {
+                    var nextIdx = dir === 'right' ? idx + 1 : idx - 1;
+                    if (nextIdx >= 0 && nextIdx < navBtns.length) {
+                        setFocus(navBtns[nextIdx], false);
+                    }
+                }
+                return;
+            }
+            if (dir === 'down') {
+                var appMain = document.getElementById('app-main');
+                if (appMain) appMain.scrollTop = 0;
+                var first = focusFirstIn(activeView);
+                if (first) ensureVisible(first);
+                return;
+            }
+            return;
+        }
+
+        // Inside content (#app-main)
+        if (!currentEl || !activeView || !activeView.contains(currentEl)) {
+            focusFirstIn(activeView || topbar);
+            return;
+        }
+
+        var viewItems = getVisibleFocusablesIn(activeView);
+        if (dir === 'left' || dir === 'right') {
+            var row = findRowContainer(currentEl);
+            if (row) {
+                var siblings = getVisibleFocusablesIn(row);
+                var sIdx = siblings.indexOf(currentEl);
+                if (sIdx !== -1) {
+                    var targetIdx = dir === 'right' ? sIdx + 1 : sIdx - 1;
+                    if (targetIdx >= 0 && targetIdx < siblings.length) {
+                        setFocus(siblings[targetIdx]);
+                    }
+                }
+                return;
+            }
+            // Grid left/right: restrict strictly to same visual row band (±60px Y)
+            var fromRect = currentEl.getBoundingClientRect();
+            var fcY = fromRect.top + fromRect.height / 2;
+            var sameBand = viewItems.filter(function (el) {
+                var r = el.getBoundingClientRect();
+                return Math.abs((r.top + r.height / 2) - fcY) < 60;
+            });
+            var gridNext = pickBest(currentEl, sameBand, dir);
+            if (gridNext) setFocus(gridNext);
+            return;
+        }
+
+        if (dir === 'up') {
+            var above = pickBest(currentEl, viewItems, 'up');
+            if (above) {
+                setFocus(above);
+            } else {
+                // Only jump to topbar when there is NOTHING above in the active view!
+                var activeTab = topbar ? topbar.querySelector('.nav-btn.active') : null;
+                setFocus(activeTab || (topbar ? topbar.querySelector('.nav-btn') : null), false);
+            }
+            return;
+        }
+
+        if (dir === 'down') {
+            var below = pickBest(currentEl, viewItems, 'down');
+            if (below) setFocus(below);
+        }
+    }
+
+    function moveOverlay(root, dir) {
+        var list = getVisibleFocusablesIn(root);
+        if (!list.length) return;
+        if (!currentEl || !root.contains(currentEl)) {
+            setFocus(list[0]);
+            return;
+        }
+        var next = pickBest(currentEl, list, dir);
+        if (next) setFocus(next);
+    }
+
     function handleKeyDown(ev) {
         var code = ev.keyCode;
         var activeTag = document.activeElement ? document.activeElement.tagName : '';
@@ -159,7 +253,6 @@
 
         handlers.onUserActivity();
 
-        // Samsung Back (10009), Escape (27), Backspace (8 when not typing)
         if (code === 10009 || code === 27 || (code === 8 && !isTyping)) {
             ev.preventDefault();
             if (isTyping && document.activeElement) {
@@ -169,14 +262,12 @@
             return;
         }
 
-        // Media keys on Samsung remote
         if (code === 10252 || code === 415 || code === 19 || code === 413 || code === 417 || code === 412) {
             ev.preventDefault();
             handlers.onMedia(code);
             return;
         }
 
-        // While typing inside an input, allow left/right/enter to behave naturally
         if (isTyping) {
             if (code === 13) {
                 document.activeElement.blur();
@@ -193,13 +284,16 @@
             var dirMap = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
             var dir = dirMap[code];
 
-            // Let player hook left/right for quick seek when OSD hidden
             if (handlers.onArrowOverride && handlers.onArrowOverride(dir)) {
                 return;
             }
 
-            var next = findNext(dir);
-            if (next) setFocus(next);
+            var ov = getOverlayMode();
+            if (ov.mode === 'overlay') {
+                moveOverlay(ov.root, dir);
+            } else {
+                moveMain(dir);
+            }
             return;
         }
 
@@ -230,7 +324,6 @@
         try {
             if (window.tizen && window.tizen.application) {
                 window.tizen.application.getCurrentApplication().exit();
-                return;
             }
         } catch (e) {}
     }

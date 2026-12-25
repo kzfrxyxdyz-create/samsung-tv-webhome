@@ -1,4 +1,4 @@
-/* WebHomeTV Lite — Main Application Controller */
+/* WebHomeTV Lite v2 — Main Application Controller */
 (function (window) {
     'use strict';
 
@@ -7,19 +7,74 @@
     var Player = window.WHTVPlayer;
     var Nav = window.WHTVNav;
 
+    // MyRenren-inspired clean Taiwan filter matrix definitions
+    var FILTER_TYPES = [
+        { key: 'all', label: '全部' },
+        { key: 'tv', label: '電視劇' },
+        { key: 'movie', label: '電影' },
+        { key: 'anime', label: '動漫' },
+        { key: 'variety', label: '綜藝' },
+        { key: 'doc', label: '紀錄片' }
+    ];
+
+    var FILTER_REGIONS = [
+        { key: 'all', label: '全部' },
+        { key: 'cn', label: '大陸', areaMatch: ['大陆', '大陸', '内地', '內地', '中国', '中國', '国产', '國產'] },
+        { key: 'tw', label: '台灣', areaMatch: ['台湾', '台灣', '中国台湾', '中國台灣'] },
+        { key: 'kr', label: '韓國', areaMatch: ['韩国', '韓國', '韩', '韓'] },
+        { key: 'jp', label: '日本', areaMatch: ['日本', '日'] },
+        { key: 'hk', label: '香港', areaMatch: ['香港', '港澳', '中国香港', '中國香港'] },
+        { key: 'us', label: '歐美', areaMatch: ['美国', '美國', '英国', '英國', '法国', '法國', '德国', '德國', '欧美', '歐美', '加拿大', '西班牙', '澳大利亚'] },
+        { key: 'th', label: '泰國', areaMatch: ['泰国', '泰國', '泰', '马泰'] }
+    ];
+
+    var FILTER_GENRES = [
+        { key: 'all', label: '全部' },
+        { key: 'action', label: '動作', kw: ['动作', '動作'] },
+        { key: 'comedy', label: '喜劇', kw: ['喜剧', '喜劇'] },
+        { key: 'romance', label: '愛情', kw: ['爱情', '愛情'] },
+        { key: 'scifi', label: '科幻', kw: ['科幻'] },
+        { key: 'horror', label: '恐怖', kw: ['恐怖', '惊悚', '驚悚'] },
+        { key: 'drama', label: '劇情', kw: ['剧情', '劇情'] },
+        { key: 'war', label: '戰爭', kw: ['战争', '戰爭'] },
+        { key: 'crime', label: '犯罪', kw: ['犯罪'] },
+        { key: 'mystery', label: '懸疑', kw: ['悬疑', '懸疑'] },
+        { key: 'fantasy', label: '奇幻', kw: ['奇幻'] }
+    ];
+
+    var FILTER_YEARS = [
+        { key: 'all', label: '全部' },
+        { key: '2026', label: '2026' },
+        { key: '2025', label: '2025' },
+        { key: '2024', label: '2024' },
+        { key: '2023', label: '2023' },
+        { key: '2022', label: '2022' },
+        { key: '2021', label: '2021' },
+        { key: '2020', label: '2020' },
+        { key: 'older', label: '2019以前' }
+    ];
+
     var appState = {
         sources: [],
         sourcesMeta: null,
         homeData: null,
         activeView: 'home',
-        browseSourceId: '',
-        browseCategoryId: '',
+        browseFilter: {
+            type: 'tv',
+            region: 'all',
+            genre: 'all',
+            year: 'all',
+            sourceId: ''
+        },
+        browseInitialized: false,
         browsePage: 1,
+        browsePageCount: 1,
         browseItems: [],
+        browseToken: 0,
         detailItem: null,
         detailAlternates: [],
         detailEpisodes: [],
-        detailSourceObj: null,
+        detailSearchTimer: null,
         playerEpIndex: 0,
         lastSavedSec: -1,
         osdTimer: null,
@@ -41,7 +96,7 @@
         clearTimeout(appState.toastTimer);
         appState.toastTimer = setTimeout(function () {
             el.style.display = 'none';
-        }, ms || 2600);
+        }, ms || 2400);
     }
 
     function getSourceById(id) {
@@ -72,22 +127,26 @@
         var imgWrap = document.createElement('div');
         imgWrap.className = 'poster-img-wrap';
 
-        var img = document.createElement('img');
-        img.className = 'poster-img';
-        img.alt = item.title || '';
-        img.loading = 'lazy';
-        if (item.pic) {
-            img.src = item.pic;
-            img.onerror = function () { img.style.visibility = 'hidden'; };
-        } else {
-            img.style.visibility = 'hidden';
-        }
-        imgWrap.appendChild(img);
+        // Always render a clean centered fallback title behind <img> so cards never look blank
+        var fallback = document.createElement('div');
+        fallback.className = 'poster-fallback';
+        fallback.textContent = item.title || '未命名';
+        imgWrap.appendChild(fallback);
 
-        if (item.remarks || item.score) {
+        if (item.pic && item.pic.indexOf('doubanio.com') === -1) {
+            var img = document.createElement('img');
+            img.className = 'poster-img';
+            img.alt = '';
+            img.decoding = 'async';
+            img.onerror = function () { img.style.display = 'none'; };
+            img.src = item.pic;
+            imgWrap.appendChild(img);
+        }
+
+        if (item.remarks) {
             var topBadge = document.createElement('div');
             topBadge.className = 'card-badge-top';
-            topBadge.textContent = item.remarks || ('★ ' + item.score);
+            topBadge.textContent = item.remarks;
             imgWrap.appendChild(topBadge);
         }
 
@@ -96,6 +155,20 @@
             leftBadge.className = 'card-badge-left';
             leftBadge.textContent = item.source_name;
             imgWrap.appendChild(leftBadge);
+        }
+
+        var bottomOverlay = document.createElement('div');
+        bottomOverlay.className = 'poster-overlay-bottom';
+        var tagEl = document.createElement('span');
+        tagEl.className = 'overlay-tag';
+        tagEl.textContent = item.type_name || item.area || item.source_name || '';
+        var scoreEl = document.createElement('span');
+        scoreEl.className = 'overlay-score';
+        scoreEl.textContent = item.score ? ('★ ' + item.score) : (item.year && item.year !== '0' ? item.year : '');
+        if (tagEl.textContent || scoreEl.textContent) {
+            bottomOverlay.appendChild(tagEl);
+            bottomOverlay.appendChild(scoreEl);
+            imgWrap.appendChild(bottomOverlay);
         }
 
         if (opts.progressRatio && opts.progressRatio > 0) {
@@ -117,7 +190,7 @@
 
         var sub = document.createElement('div');
         sub.className = 'card-sub';
-        sub.textContent = opts.subtitle || [item.year, item.area, item.source_name].filter(Boolean).join(' · ') || '點擊查看詳情';
+        sub.textContent = opts.subtitle || [item.year && item.year !== '0' ? item.year : '', item.area, item.source_name].filter(Boolean).join(' · ') || '點擊觀看';
 
         body.appendChild(title);
         body.appendChild(sub);
@@ -160,9 +233,15 @@
         if (hero) {
             $('hero-title').textContent = hero.title || '精選推薦';
             $('hero-meta').textContent = [hero.score ? ('評分 ' + hero.score) : '', hero.year, hero.area, hero.remarks, hero.source_name].filter(Boolean).join(' · ') || '精選推薦';
-            $('hero-blurb').textContent = hero.blurb || '點擊下方海報牆或立即播放，App 會自動從健康片源中幫你匹配最佳線路。';
-            $('hero-poster').src = hero.pic || '';
-            $('hero-backdrop').style.backgroundImage = hero.pic ? ('url("' + hero.pic + '")') : 'none';
+            $('hero-blurb').textContent = hero.blurb || '點擊立即播放或瀏覽下方分類海報牆，所有海報皆直連高速片源 CDN。';
+            var hPoster = $('hero-poster');
+            if (hero.pic && hero.pic.indexOf('doubanio.com') === -1) {
+                hPoster.style.display = 'block';
+                hPoster.onerror = function () { hPoster.style.display = 'none'; };
+                hPoster.src = hero.pic;
+            } else {
+                hPoster.style.display = 'none';
+            }
             $('hero-play-btn').onclick = function () { openDetail(hero, true); };
             $('hero-detail-btn').onclick = function () { openDetail(hero, false); };
         }
@@ -227,87 +306,292 @@
         });
     }
 
-    /* ---------------- BROWSE ---------------- */
-    function initBrowseIfNeeded() {
-        if (!appState.sources.length) {
-            $('browse-summary').textContent = '目前沒有可用片源，請到「來源狀態」重新抓取。';
-            return;
+    /* ---------------- BROWSE (MyRenren-style Multi-Row Filter Matrix) ---------------- */
+    function findCategoryIdByKeywords(source, exactList, partialList) {
+        if (!source || !Array.isArray(source.categories)) return null;
+        var i, j, name;
+        for (i = 0; i < exactList.length; i++) {
+            for (j = 0; j < source.categories.length; j++) {
+                name = source.categories[j].name || '';
+                if (name === exactList[i]) return source.categories[j].id;
+            }
         }
-        if (!appState.browseSourceId) {
-            appState.browseSourceId = appState.sources[0].id;
-            renderBrowseSources();
-            renderBrowseCategories();
-            loadBrowsePage(1, true);
+        if (partialList && partialList.length) {
+            for (i = 0; i < partialList.length; i++) {
+                for (j = 0; j < source.categories.length; j++) {
+                    name = source.categories[j].name || '';
+                    if (name.indexOf(partialList[i]) !== -1) return source.categories[j].id;
+                }
+            }
         }
+        return null;
     }
 
-    function renderBrowseSources() {
-        var wrap = $('browse-sources');
+    function resolveBrowseCategoryId(source, filter) {
+        var t = filter.type;
+        var r = filter.region;
+        var g = filter.genre;
+
+        // 1. Most specific combinations first (matches Taiwan naming cleanly)
+        if (t === 'tv' || t === 'all') {
+            if (r === 'tw') return findCategoryIdByKeywords(source, ['台湾剧', '台灣劇'], ['台湾', '台灣']);
+            if (r === 'kr') return findCategoryIdByKeywords(source, ['韩剧', '韓劇', '韩国剧', '韓國劇'], ['韩剧', '韓劇', '韩国剧']);
+            if (r === 'jp') return findCategoryIdByKeywords(source, ['日剧', '日劇', '日本剧', '日本劇'], ['日剧', '日劇', '日本剧']);
+            if (r === 'cn') return findCategoryIdByKeywords(source, ['内地剧', '內地劇', '大陆剧', '大陸劇', '国产剧', '國產劇'], ['内地剧', '大陆剧', '国产剧']);
+            if (r === 'hk') return findCategoryIdByKeywords(source, ['香港剧', '香港劇', '港澳剧', '港澳劇'], ['香港', '港澳']);
+            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美剧', '歐美劇'], ['欧美剧', '歐美劇']);
+            if (r === 'th') return findCategoryIdByKeywords(source, ['泰剧', '泰劇', '马泰剧', '馬泰劇'], ['泰剧', '马泰']);
+        }
+
+        if (t === 'movie') {
+            if (g === 'action') return findCategoryIdByKeywords(source, ['动作片', '動作片'], ['动作', '動作']);
+            if (g === 'comedy') return findCategoryIdByKeywords(source, ['喜剧片', '喜劇片'], ['喜剧', '喜劇']);
+            if (g === 'romance') return findCategoryIdByKeywords(source, ['爱情片', '愛情片'], ['爱情', '愛情']);
+            if (g === 'scifi') return findCategoryIdByKeywords(source, ['科幻片'], ['科幻']);
+            if (g === 'horror') return findCategoryIdByKeywords(source, ['恐怖片', '惊悚片'], ['恐怖', '惊悚']);
+            if (g === 'drama') return findCategoryIdByKeywords(source, ['剧情片', '劇情片'], ['剧情', '劇情']);
+            if (g === 'war') return findCategoryIdByKeywords(source, ['战争片', '戰爭片'], ['战争', '戰爭']);
+            if (g === 'crime') return findCategoryIdByKeywords(source, ['犯罪片'], ['犯罪']);
+            if (g === 'mystery') return findCategoryIdByKeywords(source, ['悬疑片', '懸疑片'], ['悬疑', '懸疑']);
+            if (g === 'fantasy') return findCategoryIdByKeywords(source, ['奇幻片'], ['奇幻']);
+            return findCategoryIdByKeywords(source, ['电影', '電影'], ['电影', '電影']);
+        }
+
+        if (t === 'anime') {
+            if (r === 'jp') return findCategoryIdByKeywords(source, ['日本动漫', '日本動漫', '日韩动漫'], ['日本动漫', '日韩动漫']);
+            if (r === 'cn') return findCategoryIdByKeywords(source, ['国产动漫', '國產動漫', '中国动漫', '中國動漫'], ['国产动漫', '中国动漫']);
+            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美动漫', '歐美動漫'], ['欧美动漫']);
+            return findCategoryIdByKeywords(source, ['动漫', '動漫', '日本动漫', '动画片'], ['动漫', '動漫']);
+        }
+
+        if (t === 'variety') {
+            if (r === 'cn') return findCategoryIdByKeywords(source, ['大陆综艺', '大陸綜藝'], ['大陆综艺']);
+            if (r === 'kr' || r === 'jp') return findCategoryIdByKeywords(source, ['日韩综艺', '日韓綜藝'], ['日韩综艺']);
+            if (r === 'tw' || r === 'hk') return findCategoryIdByKeywords(source, ['港台综艺', '港台綜藝'], ['港台综艺']);
+            if (r === 'us') return findCategoryIdByKeywords(source, ['欧美综艺', '歐美綜藝'], ['欧美综艺']);
+            return findCategoryIdByKeywords(source, ['综艺', '綜藝', '综艺片'], ['综艺', '綜藝']);
+        }
+
+        if (t === 'doc') {
+            return findCategoryIdByKeywords(source, ['纪录片', '紀錄片', '记录片', '記錄片'], ['纪录', '记录', '紀錄']);
+        }
+
+        if (t === 'tv') {
+            return findCategoryIdByKeywords(source, ['电视剧', '電視劇', '连续剧', '連續劇'], ['剧', '劇']);
+        }
+
+        // Fallback when type=all & region=all & genre selected
+        if (g !== 'all') {
+            var gObj = FILTER_GENRES.filter(function (x) { return x.key === g; })[0];
+            if (gObj && gObj.kw) {
+                var cid = findCategoryIdByKeywords(source, [], gObj.kw);
+                if (cid !== null) return cid;
+            }
+        }
+        return null;
+    }
+
+    function pickBestSourceForFilter(filter) {
+        var current = getSourceById(filter.sourceId);
+        if (current && (filter.type === 'all' && filter.region === 'all' && filter.genre === 'all')) {
+            return { source: current, catId: null };
+        }
+        if (current) {
+            var curCat = resolveBrowseCategoryId(current, filter);
+            if (curCat !== null) return { source: current, catId: curCat };
+        }
+        // Auto-fallback to fastest healthy source that actually has that category!
+        for (var i = 0; i < Math.min(appState.sources.length, 10); i++) {
+            var cand = appState.sources[i];
+            var candCat = resolveBrowseCategoryId(cand, filter);
+            if (candCat !== null) {
+                return { source: cand, catId: candCat };
+            }
+        }
+        return { source: current || appState.sources[0], catId: null };
+    }
+
+    function matchesClientFilter(item, filter) {
+        // Year filter
+        if (filter.year !== 'all') {
+            var yr = parseInt(item.year, 10);
+            if (filter.year === 'older') {
+                if (!yr || yr > 2019) return false;
+            } else {
+                if (String(item.year || '').indexOf(filter.year) !== 0) return false;
+            }
+        }
+        // Region filter (when server category isn't region-specific, e.g., movie)
+        if (filter.region !== 'all' && (filter.type === 'movie' || filter.type === 'doc')) {
+            var rObj = FILTER_REGIONS.filter(function (x) { return x.key === filter.region; })[0];
+            if (rObj && rObj.areaMatch) {
+                var areaText = String(item.area || '') + ' ' + String(item.type_name || '');
+                var matched = rObj.areaMatch.some(function (k) { return areaText.indexOf(k) !== -1; });
+                if (!matched) return false;
+            }
+        }
+        // Genre filter (when combined with tv/anime/etc.)
+        if (filter.genre !== 'all' && filter.type !== 'movie') {
+            var gObj = FILTER_GENRES.filter(function (x) { return x.key === filter.genre; })[0];
+            if (gObj && gObj.kw) {
+                var gText = String(item.type_name || '') + ' ' + String(item.blurb || '') + ' ' + String(item.title || '');
+                var gMatched = gObj.kw.some(function (k) { return gText.indexOf(k) !== -1; });
+                if (!gMatched) return false;
+            }
+        }
+        return true;
+    }
+
+    function renderFilterRow(containerId, items, activeKey, onSelect) {
+        var wrap = $(containerId);
         wrap.innerHTML = '';
-        appState.sources.slice(0, 10).forEach(function (src) {
+        items.forEach(function (it) {
             var btn = document.createElement('button');
-            btn.className = 'pill-btn focusable' + (src.id === appState.browseSourceId ? ' active' : '');
-            btn.textContent = src.name + (src.latency_ms ? (' (' + src.latency_ms + 'ms)') : '');
+            btn.className = 'pill-btn focusable' + (String(it.key) === String(activeKey) ? ' active' : '');
+            btn.textContent = it.label;
+            btn.setAttribute('data-filter-key', it.key);
             btn.onclick = function () {
-                appState.browseSourceId = src.id;
-                appState.browseCategoryId = '';
-                renderBrowseSources();
-                renderBrowseCategories();
-                loadBrowsePage(1, true);
+                onSelect(it.key, btn);
             };
             wrap.appendChild(btn);
         });
     }
 
-    function renderBrowseCategories() {
-        var wrap = $('browse-categories');
-        wrap.innerHTML = '';
-        var src = getSourceById(appState.browseSourceId);
-        var allBtn = document.createElement('button');
-        allBtn.className = 'pill-btn focusable' + (!appState.browseCategoryId ? ' active' : '');
-        allBtn.textContent = '全部最新';
-        allBtn.onclick = function () {
-            appState.browseCategoryId = '';
-            renderBrowseCategories();
-            loadBrowsePage(1, true);
-        };
-        wrap.appendChild(allBtn);
+    function renderBrowseFilters() {
+        var f = appState.browseFilter;
+        renderFilterRow('filter-type', FILTER_TYPES, f.type, function (k) {
+            f.type = k;
+            renderBrowseFilters();
+            loadBrowse(true);
+            focusFilterPill('filter-type', k);
+        });
+        renderFilterRow('filter-region', FILTER_REGIONS, f.region, function (k) {
+            f.region = k;
+            renderBrowseFilters();
+            loadBrowse(true);
+            focusFilterPill('filter-region', k);
+        });
+        renderFilterRow('filter-genre', FILTER_GENRES, f.genre, function (k) {
+            f.genre = k;
+            renderBrowseFilters();
+            loadBrowse(true);
+            focusFilterPill('filter-genre', k);
+        });
+        renderFilterRow('filter-year', FILTER_YEARS, f.year, function (k) {
+            f.year = k;
+            renderBrowseFilters();
+            loadBrowse(true);
+            focusFilterPill('filter-year', k);
+        });
+        var srcPills = appState.sources.slice(0, 6).map(function (s) {
+            return { key: s.id, label: s.name + (s.latency_ms > 0 ? (' ' + s.latency_ms + 'ms') : '') };
+        });
+        renderFilterRow('filter-source', srcPills, f.sourceId, function (k) {
+            f.sourceId = k;
+            renderBrowseFilters();
+            loadBrowse(true);
+            focusFilterPill('filter-source', k);
+        });
+    }
 
-        if (src && Array.isArray(src.categories)) {
-            src.categories.slice(0, 16).forEach(function (c) {
-                var btn = document.createElement('button');
-                btn.className = 'pill-btn focusable' + (String(c.id) === String(appState.browseCategoryId) ? ' active' : '');
-                btn.textContent = c.name;
-                btn.onclick = function () {
-                    appState.browseCategoryId = String(c.id);
-                    renderBrowseCategories();
-                    loadBrowsePage(1, true);
-                };
-                wrap.appendChild(btn);
-            });
+    function focusFilterPill(containerId, key) {
+        var btns = $(containerId).querySelectorAll('.pill-btn');
+        for (var i = 0; i < btns.length; i++) {
+            if (btns[i].getAttribute('data-filter-key') === String(key)) {
+                Nav.setFocus(btns[i], false);
+                break;
+            }
         }
     }
 
-    function loadBrowsePage(page, reset) {
-        var src = getSourceById(appState.browseSourceId);
-        if (!src) return;
-        appState.browsePage = page;
+    function initBrowseIfNeeded() {
+        if (!appState.sources.length) {
+            $('browse-summary').textContent = '目前沒有可用片源，請到「來源狀態」重新抓取。';
+            return;
+        }
+        if (!appState.browseFilter.sourceId) {
+            appState.browseFilter.sourceId = appState.sources[0].id;
+        }
+        if (!appState.browseInitialized) {
+            appState.browseInitialized = true;
+            renderBrowseFilters();
+            loadBrowse(true);
+        }
+    }
+
+    function loadBrowse(reset) {
+        if (!appState.sources.length) return;
+        var token = ++appState.browseToken;
+        var f = appState.browseFilter;
+        var picked = pickBestSourceForFilter(f);
+        var src = picked.source;
+        var catId = picked.catId;
+
+        if (src && src.id !== f.sourceId) {
+            f.sourceId = src.id;
+            renderBrowseFilters();
+        }
+
         var grid = $('browse-grid');
         if (reset) {
+            appState.browsePage = 1;
             appState.browseItems = [];
             grid.innerHTML = '';
         }
-        $('browse-summary').textContent = '正在載入「' + src.name + '」第 ' + page + ' 頁…';
-        Api.fetchVodList(src, { pg: page, t: appState.browseCategoryId }).then(function (res) {
-            appState.browseItems = appState.browseItems.concat(res.items);
-            res.items.forEach(function (item) {
-                grid.appendChild(createPosterCard(item, { showSource: false }));
+
+        var hasClientRefine = (f.year !== 'all') ||
+            (f.region !== 'all' && (f.type === 'movie' || f.type === 'doc')) ||
+            (f.genre !== 'all' && f.type !== 'movie');
+        var maxPagesPerBatch = hasClientRefine ? 4 : 1;
+        var pagesFetched = 0;
+        var addedCount = 0;
+
+        var typeLabel = (FILTER_TYPES.filter(function (x) { return x.key === f.type; })[0] || {}).label || '';
+        var regionLabel = (FILTER_REGIONS.filter(function (x) { return x.key === f.region; })[0] || {}).label || '';
+        var yearLabel = (FILTER_YEARS.filter(function (x) { return x.key === f.year; })[0] || {}).label || '';
+
+        $('browse-summary').textContent = '正在載入「' + src.name + '」' + [typeLabel, regionLabel !== '全部' ? regionLabel : '', yearLabel !== '全部' ? yearLabel : ''].filter(Boolean).join(' · ') + '…';
+
+        function fetchNextBatchPage() {
+            if (token !== appState.browseToken) return Promise.resolve();
+            return Api.fetchVodList(src, { pg: appState.browsePage, t: catId || '' }).then(function (res) {
+                if (token !== appState.browseToken) return;
+                appState.browsePageCount = res.pagecount || 1;
+                pagesFetched++;
+
+                res.items.forEach(function (item) {
+                    if (matchesClientFilter(item, f)) {
+                        appState.browseItems.push(item);
+                        grid.appendChild(createPosterCard(item, { showSource: false }));
+                        addedCount++;
+                    }
+                });
+
+                appState.browsePage++;
+                if (pagesFetched < maxPagesPerBatch && addedCount < 12 && appState.browsePage <= appState.browsePageCount) {
+                    return fetchNextBatchPage();
+                }
+
+                $('browse-summary').textContent =
+                    src.name + ' · 已顯示 ' + appState.browseItems.length + ' 部' +
+                    (hasClientRefine ? '（已依篩選條件自動翻閱 ' + pagesFetched + ' 頁）' : '') +
+                    ' · 第 ' + Math.min(appState.browsePage - 1, appState.browsePageCount) + '/' + appState.browsePageCount + ' 頁';
+                $('browse-load-more').style.display = appState.browsePage <= appState.browsePageCount ? 'inline-flex' : 'none';
+
+                if (appState.browseItems.length === 0) {
+                    var hint = document.createElement('div');
+                    hint.className = 'empty-state';
+                    hint.style.gridColumn = '1 / -1';
+                    hint.textContent = '這個篩選組合前幾頁暫無影片，可按「載入更多」或切換其他年份／線路。';
+                    grid.appendChild(hint);
+                }
+            }).catch(function (err) {
+                if (token !== appState.browseToken) return;
+                $('browse-summary').textContent = '載入失敗：' + err.message + '，請點擊其他線路試試。';
             });
-            $('browse-summary').textContent = src.name + ' · 已載入 ' + appState.browseItems.length + ' 部（第 ' + res.page + '/' + res.pagecount + ' 頁）';
-            $('browse-load-more').style.display = res.page < res.pagecount ? 'inline-flex' : 'none';
-        }).catch(function (err) {
-            $('browse-summary').textContent = '載入失敗：' + err.message + '，可切換其他來源試試。';
-        });
+        }
+
+        fetchNextBatchPage();
     }
 
     /* ---------------- SEARCH ---------------- */
@@ -316,8 +600,8 @@
         hotWrap.innerHTML = '';
         var titles = [];
         if (appState.homeData && appState.homeData.sections) {
-            appState.homeData.sections.slice(0, 2).forEach(function (sec) {
-                (sec.items || []).slice(0, 6).forEach(function (x) {
+            appState.homeData.sections.slice(0, 3).forEach(function (sec) {
+                (sec.items || []).slice(0, 4).forEach(function (x) {
                     if (titles.indexOf(x.title) === -1 && titles.length < 10) titles.push(x.title);
                 });
             });
@@ -371,17 +655,17 @@
         grid.innerHTML = '';
         $('search-status').textContent = '正在多源搜尋「' + kw + '」…';
 
-        Api.searchAllSources(appState.sources, kw, 8, function (partial, done, total) {
+        Api.searchAllSources(appState.sources, kw, 6, function (partial, done, total) {
             $('search-status').textContent = '已搜尋 ' + done + '/' + total + ' 條線路，找到 ' + partial.length + ' 筆結果…';
             grid.innerHTML = '';
-            partial.slice(0, 48).forEach(function (item) {
+            partial.slice(0, 36).forEach(function (item) {
                 grid.appendChild(createPosterCard(item, { showSource: true }));
             });
         }).then(function (all) {
             if (!all.length) {
                 $('search-status').textContent = '找不到「' + kw + '」相關影片，建議換簡體片名或縮短關鍵字再試一次。';
             } else {
-                $('search-status').textContent = '搜尋完成：共找到 ' + all.length + ' 筆結果（可看左上角來源標籤挑選畫質較好的線路）';
+                $('search-status').textContent = '搜尋完成：共找到 ' + all.length + ' 筆結果';
             }
         });
     }
@@ -476,11 +760,16 @@
     function renderDetailUI(detail, autoPlay, preferredEpIndex, preferredPosSec) {
         appState.detailItem = detail;
         appState.detailEpisodes = detail.episodes || [];
-        appState.detailSourceObj = getSourceById(detail.source_id);
 
         $('detail-title').textContent = detail.title || '未命名';
-        $('detail-poster').src = detail.pic || '';
-        $('detail-backdrop').style.backgroundImage = detail.pic ? ('url("' + detail.pic + '")') : 'none';
+        var dPoster = $('detail-poster');
+        if (detail.pic && detail.pic.indexOf('doubanio.com') === -1) {
+            dPoster.style.visibility = 'visible';
+            dPoster.onerror = function () { dPoster.style.visibility = 'hidden'; };
+            dPoster.src = detail.pic;
+        } else {
+            dPoster.style.visibility = 'hidden';
+        }
         $('detail-blurb').textContent = detail.blurb || '暫無簡介。';
 
         var badges = $('detail-badges');
@@ -544,7 +833,7 @@
         if (!appState.detailAlternates.length) {
             var p = document.createElement('span');
             p.className = 'muted-text';
-            p.textContent = '正在自動搜尋其他可用備援線路…';
+            p.textContent = '背景搜尋備援線路中…';
             wrap.appendChild(p);
             return;
         }
@@ -561,23 +850,8 @@
         });
     }
 
-    function openDetail(item, autoPlay, preferredEpIndex, preferredPosSec) {
-        if (!item) return;
-        appState.prevFocusBeforeDetail = Nav.getCurrent();
-        appState.detailAlternates = [];
-        $('detail-modal').style.display = 'block';
-        $('detail-title').textContent = item.title || '載入中…';
-        $('detail-poster').src = item.pic || '';
-        $('detail-backdrop').style.backgroundImage = item.pic ? ('url("' + item.pic + '")') : 'none';
-        $('detail-blurb').textContent = item.blurb || '正在從健康片源匹配播放線路…';
-        $('detail-badges').innerHTML = '';
-        $('detail-credits').textContent = '';
-        $('detail-sources').innerHTML = '<span class="muted-text">正在匹配線路…</span>';
-        $('detail-episodes').innerHTML = '';
-        Nav.setFocus($('detail-play-btn'));
-
-        // Always search other sources in background so user gets 1-click failover lines
-        var searchPromise = Api.searchAllSources(appState.sources, item.title, 8).then(function (matches) {
+    function searchAlternatesFor(item) {
+        return Api.searchAllSources(appState.sources, item.title, 4).then(function (matches) {
             var targetTitle = (item.title || '').toLowerCase().trim();
             var filtered = matches.filter(function (m) {
                 var mt = (m.title || '').toLowerCase().trim();
@@ -593,9 +867,33 @@
             renderDetailSourceSwitcher();
             return filtered;
         });
+    }
+
+    function openDetail(item, autoPlay, preferredEpIndex, preferredPosSec) {
+        if (!item) return;
+        clearTimeout(appState.detailSearchTimer);
+        appState.prevFocusBeforeDetail = Nav.getCurrent();
+        appState.detailAlternates = [];
+        $('detail-modal').style.display = 'block';
+        $('detail-modal').scrollTop = 0;
+        $('detail-title').textContent = item.title || '載入中…';
+        var dPoster = $('detail-poster');
+        if (item.pic && item.pic.indexOf('doubanio.com') === -1) {
+            dPoster.style.visibility = 'visible';
+            dPoster.src = item.pic;
+        } else {
+            dPoster.style.visibility = 'hidden';
+        }
+        $('detail-blurb').textContent = item.blurb || '載入影片資訊中…';
+        $('detail-badges').innerHTML = '';
+        $('detail-credits').textContent = '';
+        $('detail-sources').innerHTML = '<span class="muted-text">即將載入備援線路…</span>';
+        $('detail-episodes').innerHTML = '';
+        Nav.setFocus($('detail-play-btn'), false);
 
         if (item.episodes && item.episodes.length > 0) {
             renderDetailUI(item, autoPlay, preferredEpIndex, preferredPosSec);
+            appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(item); }, 350);
             return;
         }
 
@@ -604,8 +902,10 @@
             if (src) {
                 Api.fetchVodDetail(src, item.vod_id).then(function (detail) {
                     renderDetailUI(detail, autoPlay, preferredEpIndex, preferredPosSec);
+                    // Defer background multi-source search so opening detail is instantaneous!
+                    appState.detailSearchTimer = setTimeout(function () { searchAlternatesFor(detail); }, 350);
                 }).catch(function () {
-                    searchPromise.then(function (alts) {
+                    searchAlternatesFor(item).then(function (alts) {
                         if (alts.length > 0) {
                             renderDetailUI(alts[0], autoPlay, preferredEpIndex, preferredPosSec);
                         } else {
@@ -617,8 +917,7 @@
             }
         }
 
-        // Douban poster without vod_id -> wait for multi-source search match
-        searchPromise.then(function (alts) {
+        searchAlternatesFor(item).then(function (alts) {
             if (alts.length > 0) {
                 renderDetailUI(alts[0], autoPlay, preferredEpIndex, preferredPosSec);
             } else {
@@ -629,6 +928,7 @@
     }
 
     function closeDetail() {
+        clearTimeout(appState.detailSearchTimer);
         $('detail-modal').style.display = 'none';
         if (appState.prevFocusBeforeDetail) {
             Nav.setFocus(appState.prevFocusBeforeDetail);
@@ -673,7 +973,7 @@
         $('osd-progress-fill').style.width = '0%';
 
         showOsd(true);
-        Nav.setFocus($('ctrl-toggle'));
+        Nav.setFocus($('ctrl-toggle'), false);
 
         Config.saveHistoryItem({
             title: detail.title,
@@ -738,7 +1038,7 @@
                 $('player-error-msg').textContent = msg;
                 $('player-error').style.display = 'block';
                 showOsd(false);
-                Nav.setFocus($('player-failover-btn'));
+                Nav.setFocus($('player-failover-btn'), false);
             }
         });
     }
@@ -776,7 +1076,7 @@
         if (appState.prevFocusBeforePlayer) {
             Nav.setFocus(appState.prevFocusBeforePlayer);
         } else {
-            Nav.setFocus($('detail-play-btn'));
+            Nav.setFocus($('detail-play-btn'), false);
         }
     }
 
@@ -817,6 +1117,7 @@
         ]).then(function () {
             updateFeedBadge();
             if (appState.activeView === 'status') renderStatus();
+            if (appState.activeView === 'browse' && !appState.browseInitialized) initBrowseIfNeeded();
             if (forceNetwork) {
                 showToast('已更新：' + appState.sources.length + ' 條可用線路');
             }
@@ -835,7 +1136,7 @@
         }
 
         $('browse-load-more').addEventListener('click', function () {
-            loadBrowsePage(appState.browsePage + 1, false);
+            loadBrowse(false);
         });
 
         $('search-submit-btn').addEventListener('click', function () {
@@ -848,7 +1149,7 @@
             $('search-input').value = '';
             $('search-results').innerHTML = '';
             $('search-status').textContent = '';
-            Nav.setFocus($('search-input'));
+            Nav.setFocus($('search-input'), false);
         });
 
         $('history-clear-btn').addEventListener('click', function () {
@@ -878,7 +1179,6 @@
 
         $('detail-back-btn').addEventListener('click', closeDetail);
 
-        // Player controls
         $('ctrl-toggle').addEventListener('click', function () { Player.togglePlayPause(); });
         $('ctrl-rew').addEventListener('click', function () { Player.jumpBy(-15); showOsd(true); });
         $('ctrl-fwd').addEventListener('click', function () { Player.jumpBy(15); showOsd(true); });
@@ -935,7 +1235,7 @@
                 }
                 if (appState.activeView !== 'home') {
                     switchView('home');
-                    Nav.setFocus($('hero-play-btn'));
+                    Nav.setFocus($('hero-play-btn'), false);
                     return;
                 }
                 if (appState.backExitArmed) {
@@ -955,10 +1255,9 @@
     document.addEventListener('DOMContentLoaded', function () {
         bindUI();
         initNav();
-        Nav.setFocus($('hero-play-btn'));
+        Nav.setFocus($('hero-play-btn'), false);
         loadFeeds(false).then(function () {
             if (!appState.homeData && appState.sources.length) {
-                // Fallback direct load if home.json unreachable
                 Api.fetchVodList(appState.sources[0], { pg: 1 }).then(function (res) {
                     appState.homeData = {
                         hero: res.items[0] || null,

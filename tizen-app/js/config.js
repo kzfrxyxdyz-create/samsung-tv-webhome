@@ -1,12 +1,14 @@
-/* WebHomeTV Lite — Configuration & localStorage persistence */
+/* WebHomeTV Lite v2 — Configuration & localStorage persistence */
 (function (window) {
     'use strict';
 
+    var CACHE_VERSION = 2;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
 
     var KEYS = {
+        CACHE_VER: 'whtv_cache_ver',
         SOURCES_URL: 'whtv_sources_url',
         HOME_URL: 'whtv_home_url',
         SOURCES_CACHE: 'whtv_sources_cache',
@@ -36,6 +38,18 @@
             return false;
         }
     }
+
+    // Purge old v1 Douban cache automatically on first v2 launch
+    (function migrateCache() {
+        var ver = safeGet(KEYS.CACHE_VER, 0);
+        if (ver < CACHE_VERSION) {
+            try {
+                window.localStorage.removeItem(KEYS.HOME_CACHE);
+                window.localStorage.removeItem(KEYS.SOURCES_CACHE);
+            } catch (e) {}
+            safeSet(KEYS.CACHE_VER, CACHE_VERSION);
+        }
+    })();
 
     function getSourcesUrl() {
         var val = safeGet(KEYS.SOURCES_URL, '');
@@ -124,7 +138,11 @@
         setFeedUrls: setFeedUrls,
         getSourcesCache: function () { return safeGet(KEYS.SOURCES_CACHE, null); },
         setSourcesCache: function (data) { safeSet(KEYS.SOURCES_CACHE, data); },
-        getHomeCache: function () { return safeGet(KEYS.HOME_CACHE, null); },
+        getHomeCache: function () {
+            var c = safeGet(KEYS.HOME_CACHE, null);
+            if (c && JSON.stringify(c).indexOf('doubanio.com') !== -1) return null;
+            return c;
+        },
         setHomeCache: function (data) { safeSet(KEYS.HOME_CACHE, data); },
         getHistory: getHistory,
         saveHistoryItem: saveHistoryItem,
