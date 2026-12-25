@@ -122,6 +122,135 @@
         });
     }
 
+    function resolveSimpleUrl(rel, baseUrl) {
+        if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.resolveUrl === 'function') {
+            return window.WHTVM3u8Cleaner.resolveUrl(rel, baseUrl);
+        }
+        var raw = String(rel || '').trim();
+        if (!raw || /^https?:\/\//i.test(raw)) return raw;
+        var m = String(baseUrl || '').match(/^(https?:\/\/[^\/?#]+)(\/[^?#]*)?/i);
+        if (!m) return raw;
+        var origin = m[1];
+        var path = m[2] || '/';
+        if (raw.charAt(0) === '/') return origin + raw;
+        var slash = path.lastIndexOf('/');
+        var dir = slash >= 0 ? path.slice(0, slash + 1) : '/';
+        return origin + dir + raw;
+    }
+
+    /**
+     * 1.5s Fast Dead-Link Preflight Check before launching Tizen AVPlay:
+     * - Catches HTTP 403/404/410/5xx or soft-404 non-M3U8 pages in ~200-500ms so failover finishes within ~2-3s.
+     * - Aborts XHR immediately once HTTP 200 + #EXTM3U media playlist header arrives so zero extra bandwidth is spent.
+     * - Follows 1 level of Master -> Variant .m3u8 within remaining budget if time permits.
+     */
+    function preflightM3u8(url, timeoutMs, signal, _depth) {
+        var budgetMs = Math.max(300, timeoutMs || 1500);
+        var depth = _depth || 0;
+        var t0 = Date.now();
+
+        return new Promise(function (resolve) {
+            if (!url || (signal && signal.aborted)) {
+                resolve({ ok: false, aborted: true, definiteDead: false, status: 0, reason: 'aborted' });
+                return;
+            }
+            var xhr = new XMLHttpRequest();
+            var settled = false;
+
+            function finish(result) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(result);
+            }
+
+            var timer = setTimeout(function () {
+                if (settled) return;
+                try { xhr.abort(); } catch (e) {}
+                finish({ ok: false, timedOut: true, definiteDead: false, status: 0, reason: '預檢逾時 (' + budgetMs + 'ms)' });
+            }, budgetMs);
+
+            if (signal && typeof signal.addEventListener === 'function') {
+                signal.addEventListener('abort', function () {
+                    if (settled) return;
+                    try { xhr.abort(); } catch (e) {}
+                    finish({ ok: false, aborted: true, definiteDead: false, status: 0, reason: 'aborted' });
+                });
+            }
+
+            xhr.onreadystatechange = function () {
+                if (settled) return;
+                if (xhr.readyState >= 2 && xhr.status >= 400) {
+                    var badStatus = xhr.status;
+                    try { xhr.abort(); } catch (e) {}
+                    finish({ ok: false, definiteDead: true, status: badStatus, reason: 'HTTP ' + badStatus });
+                    return;
+                }
+                if (xhr.readyState === 3 && xhr.status >= 200 && xhr.status < 300) {
+                    var chunk = '';
+                    try { chunk = xhr.responseText || ''; } catch (e2) {}
+                    if (chunk.length >= 128 && chunk.toUpperCase().indexOf('#EXTM3U') !== -1 && chunk.toUpperCase().indexOf('#EXT-X-STREAM-INF') === -1) {
+                        try { xhr.abort(); } catch (e3) {}
+                        finish({ ok: true, status: xhr.status, elapsedMs: Date.now() - t0 });
+                        return;
+                    }
+                }
+                if (xhr.readyState === 4) {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        var body = xhr.responseText || '';
+                        var upper = body.toUpperCase();
+                        if (upper.indexOf('#EXTM3U') === -1) {
+                            finish({ ok: false, definiteDead: true, status: xhr.status, reason: '非有效 M3U8 清單' });
+                            return;
+                        }
+                        if (depth < 1 && upper.indexOf('#EXT-X-STREAM-INF') !== -1) {
+                            var remainMs = budgetMs - (Date.now() - t0);
+                            var lines = body.split(/\r?\n/);
+                            var variantRel = '';
+                            for (var i = 0; i < lines.length; i++) {
+                                var ln = lines[i].trim();
+                                if (ln && ln.charAt(0) !== '#') {
+                                    variantRel = ln;
+                                    break;
+                                }
+                            }
+                            if (variantRel && remainMs >= 380) {
+                                var variantUrl = resolveSimpleUrl(variantRel, url);
+                                settled = true;
+                                clearTimeout(timer);
+                                preflightM3u8(variantUrl, remainMs, signal, depth + 1).then(function (vRes) {
+                                    if (vRes && vRes.definiteDead) {
+                                        resolve(vRes);
+                                    } else {
+                                        resolve({ ok: true, status: 200, elapsedMs: Date.now() - t0 });
+                                    }
+                                });
+                                return;
+                            }
+                        }
+                        finish({ ok: true, status: xhr.status, elapsedMs: Date.now() - t0 });
+                    } else if (xhr.status >= 400) {
+                        finish({ ok: false, definiteDead: true, status: xhr.status, reason: 'HTTP ' + xhr.status });
+                    } else {
+                        finish({ ok: false, definiteDead: false, networkError: true, status: 0, reason: '連線失敗' });
+                    }
+                }
+            };
+
+            xhr.onerror = function () {
+                if (settled) return;
+                finish({ ok: false, definiteDead: false, networkError: true, status: 0, reason: '網路連線失敗' });
+            };
+
+            try {
+                xhr.open('GET', url, true);
+                xhr.send();
+            } catch (err) {
+                finish({ ok: false, definiteDead: false, networkError: true, status: 0, reason: String(err) });
+            }
+        });
+    }
+
     function appendQuery(baseUrl, params) {
         var qs = [];
         Object.keys(params).forEach(function (k) {
@@ -322,6 +451,7 @@
     window.WHTVApi = {
         fetchRawText: fetchRawText,
         fetchJson: fetchJson,
+        preflightM3u8: preflightM3u8,
         createAbortController: createAbortController,
         parseM3u8Episodes: parseM3u8Episodes,
         fetchVodList: fetchVodList,

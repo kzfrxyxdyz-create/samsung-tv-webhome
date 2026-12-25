@@ -1,31 +1,606 @@
 {
-  "updated_at": "2026-12-25T04:11:32Z",
-  "updated_at_tw": "2026-12-25 12:11 (UTC+8)",
+  "updated_at": "2026-12-25T05:43:34Z",
+  "updated_at_tw": "2026-12-25 13:43 (UTC+8)",
   "total_checked": 23,
-  "healthy_count": 21,
-  "m3u8_verified_count": 18,
-  "ts_verified_count": 12,
-  "ad_clean_ts_count": 7,
+  "healthy_count": 20,
+  "m3u8_verified_count": 13,
+  "ts_verified_count": 8,
+  "ad_clean_ts_count": 5,
   "sources": [
     {
-      "id": "tyzy",
-      "name": "天涯資源",
-      "api": "https://tyyszy.com/api.php/provide/vod/",
-      "latency_ms": 906,
+      "id": "hnzy",
+      "name": "紅牛資源",
+      "api": "https://www.hongniuzy2.com/api.php/provide/vod/",
+      "latency_ms": 358,
       "m3u8_ok": true,
       "ts_ok": true,
-      "ts_kbps": 7631,
-      "ts_ttfb_ms": 625,
-      "measured_mbps": 5.84,
+      "ts_kbps": 6023,
+      "ts_ttfb_ms": 828,
+      "measured_mbps": 2.67,
       "ad_splices": 0,
       "ad_clean": true,
       "quality_tier": 1080,
       "quality_label": "1080P",
-      "bitrate_kbps": 5840,
+      "bitrate_kbps": 2670,
+      "has_ads": false,
+      "cdn_host": "hnts.ymuuy.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:40:03",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "连续剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
+          "id": 5,
+          "name": "动作片"
+        },
+        {
+          "id": 6,
+          "name": "喜剧片"
+        },
+        {
+          "id": 7,
+          "name": "爱情片"
+        },
+        {
+          "id": 8,
+          "name": "科幻片"
+        },
+        {
+          "id": 9,
+          "name": "恐怖片"
+        },
+        {
+          "id": 10,
+          "name": "剧情片"
+        },
+        {
+          "id": 11,
+          "name": "战争片"
+        },
+        {
+          "id": 12,
+          "name": "国产剧"
+        },
+        {
+          "id": 13,
+          "name": "港澳剧"
+        },
+        {
+          "id": 14,
+          "name": "日剧"
+        },
+        {
+          "id": 15,
+          "name": "欧美剧"
+        },
+        {
+          "id": 16,
+          "name": "台湾剧"
+        },
+        {
+          "id": 17,
+          "name": "泰剧"
+        },
+        {
+          "id": 18,
+          "name": "韩剧"
+        },
+        {
+          "id": 19,
+          "name": "纪录片"
+        },
+        {
+          "id": 20,
+          "name": "动漫电影"
+        },
+        {
+          "id": 29,
+          "name": "体育赛事"
+        },
+        {
+          "id": 32,
+          "name": "足球"
+        },
+        {
+          "id": 33,
+          "name": "篮球"
+        },
+        {
+          "id": 34,
+          "name": "台球"
+        },
+        {
+          "id": 35,
+          "name": "其他赛事"
+        },
+        {
+          "id": 36,
+          "name": "中国动漫"
+        },
+        {
+          "id": 37,
+          "name": "日本动漫"
+        },
+        {
+          "id": 38,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 39,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 40,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 41,
+          "name": "港台综艺"
+        },
+        {
+          "id": 42,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 43,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 44,
+          "name": "现代都市"
+        },
+        {
+          "id": 45,
+          "name": "穿越年代"
+        },
+        {
+          "id": 46,
+          "name": "言情总裁"
+        },
+        {
+          "id": 47,
+          "name": "重生民国"
+        },
+        {
+          "id": 48,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 49,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "US",
+      "is_overseas": true,
+      "quality_score": 846
+    },
+    {
+      "id": "jyzy",
+      "name": "金鷹資源",
+      "api": "https://jyzyapi.com/provide/vod/",
+      "latency_ms": 468,
+      "m3u8_ok": true,
+      "ts_ok": true,
+      "ts_kbps": 8388,
+      "ts_ttfb_ms": 843,
+      "measured_mbps": 1.61,
+      "ad_splices": 0,
+      "ad_clean": true,
+      "quality_tier": 1080,
+      "quality_label": "1080P",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "c.baisiweiting.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 12:14:02",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电视剧"
+        },
+        {
+          "id": 2,
+          "name": "电影"
+        },
+        {
+          "id": 3,
+          "name": "欧美剧"
+        },
+        {
+          "id": 4,
+          "name": "香港剧"
+        },
+        {
+          "id": 5,
+          "name": "韩剧"
+        },
+        {
+          "id": 6,
+          "name": "日剧"
+        },
+        {
+          "id": 7,
+          "name": "马泰剧"
+        },
+        {
+          "id": 9,
+          "name": "动作片"
+        },
+        {
+          "id": 10,
+          "name": "爱情片"
+        },
+        {
+          "id": 11,
+          "name": "喜剧片"
+        },
+        {
+          "id": 12,
+          "name": "科幻片"
+        },
+        {
+          "id": 13,
+          "name": "恐怖片"
+        },
+        {
+          "id": 14,
+          "name": "剧情片"
+        },
+        {
+          "id": 15,
+          "name": "战争片"
+        },
+        {
+          "id": 16,
+          "name": "记录片"
+        },
+        {
+          "id": 17,
+          "name": "动漫"
+        },
+        {
+          "id": 20,
+          "name": "内地剧"
+        },
+        {
+          "id": 23,
+          "name": "动画片"
+        },
+        {
+          "id": 24,
+          "name": "中国动漫"
+        },
+        {
+          "id": 25,
+          "name": "日本动漫"
+        },
+        {
+          "id": 26,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 27,
+          "name": "综艺"
+        },
+        {
+          "id": 28,
+          "name": "台湾剧"
+        },
+        {
+          "id": 29,
+          "name": "体育赛事"
+        },
+        {
+          "id": 32,
+          "name": "足球"
+        },
+        {
+          "id": 33,
+          "name": "篮球"
+        },
+        {
+          "id": 34,
+          "name": "台球"
+        },
+        {
+          "id": 35,
+          "name": "其他赛事"
+        },
+        {
+          "id": 36,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 37,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 38,
+          "name": "港台综艺"
+        },
+        {
+          "id": 39,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 40,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 41,
+          "name": "现代都市"
+        },
+        {
+          "id": 42,
+          "name": "穿越年代"
+        },
+        {
+          "id": 43,
+          "name": "言情总裁"
+        },
+        {
+          "id": 44,
+          "name": "重生民国"
+        },
+        {
+          "id": 45,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 46,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "US",
+      "is_overseas": true,
+      "quality_score": 804
+    },
+    {
+      "id": "mtzy",
+      "name": "茅台資源",
+      "api": "https://caiji.maotaizy.cc/api.php/provide/vod/",
+      "latency_ms": 2328,
+      "m3u8_ok": true,
+      "ts_ok": true,
+      "ts_kbps": 1413,
+      "ts_ttfb_ms": 561,
+      "measured_mbps": 0.58,
+      "ad_splices": 0,
+      "ad_clean": true,
+      "quality_tier": 1080,
+      "quality_label": "1080P",
+      "bitrate_kbps": 1296,
+      "has_ads": false,
+      "cdn_host": "vodcnd16.sbjxc.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:41:41",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "连续剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺片"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
+          "id": 5,
+          "name": "纪录片"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "爱情片"
+        },
+        {
+          "id": 8,
+          "name": "喜剧片"
+        },
+        {
+          "id": 9,
+          "name": "科幻片"
+        },
+        {
+          "id": 10,
+          "name": "恐怖片"
+        },
+        {
+          "id": 11,
+          "name": "剧情片"
+        },
+        {
+          "id": 12,
+          "name": "战争片"
+        },
+        {
+          "id": 13,
+          "name": "国产剧"
+        },
+        {
+          "id": 14,
+          "name": "香港剧"
+        },
+        {
+          "id": 15,
+          "name": "欧美剧"
+        },
+        {
+          "id": 16,
+          "name": "韩剧"
+        },
+        {
+          "id": 20,
+          "name": "动漫电影"
+        },
+        {
+          "id": 21,
+          "name": "泰国剧"
+        },
+        {
+          "id": 22,
+          "name": "日本剧"
+        },
+        {
+          "id": 23,
+          "name": "台湾剧"
+        },
+        {
+          "id": 24,
+          "name": "海外剧"
+        },
+        {
+          "id": 25,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 26,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 27,
+          "name": "港台综艺"
+        },
+        {
+          "id": 28,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 29,
+          "name": "演唱会"
+        },
+        {
+          "id": 30,
+          "name": "国产动漫"
+        },
+        {
+          "id": 31,
+          "name": "日本动漫"
+        },
+        {
+          "id": 32,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 33,
+          "name": "海外动漫"
+        },
+        {
+          "id": 36,
+          "name": "体育赛事"
+        },
+        {
+          "id": 38,
+          "name": "篮球"
+        },
+        {
+          "id": 39,
+          "name": "足球"
+        },
+        {
+          "id": 40,
+          "name": "网球"
+        },
+        {
+          "id": 41,
+          "name": "斯诺克"
+        },
+        {
+          "id": 42,
+          "name": "LPL"
+        },
+        {
+          "id": 43,
+          "name": "重生民国"
+        },
+        {
+          "id": 44,
+          "name": "穿越现代"
+        },
+        {
+          "id": 45,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 46,
+          "name": "言情总裁"
+        },
+        {
+          "id": 47,
+          "name": "现代都市"
+        },
+        {
+          "id": 48,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 49,
+          "name": "悬疑烧脑"
+        },
+        {
+          "id": 50,
+          "name": "惊悚片"
+        },
+        {
+          "id": 52,
+          "name": "娱乐新闻"
+        },
+        {
+          "id": 56,
+          "name": "AI动漫"
+        },
+        {
+          "id": 57,
+          "name": "记录片"
+        }
+      ],
+      "cdn_country": "US",
+      "is_overseas": true,
+      "quality_score": 683
+    },
+    {
+      "id": "tyzy",
+      "name": "天涯資源",
+      "api": "https://tyyszy.com/api.php/provide/vod/",
+      "latency_ms": 1844,
+      "m3u8_ok": true,
+      "ts_ok": true,
+      "ts_kbps": 1807,
+      "ts_ttfb_ms": 671,
+      "measured_mbps": 1.03,
+      "ad_splices": 0,
+      "ad_clean": true,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 1030,
       "has_ads": false,
       "cdn_host": "tyyszywvod2.com",
       "sample_count": 20,
-      "latest_time": "2026-12-25 02:28:39",
+      "latest_time": "2026-12-25 13:11:26",
       "categories": [
         {
           "id": 1,
@@ -174,27 +749,27 @@
       ],
       "cdn_country": "US",
       "is_overseas": true,
-      "quality_score": 878
+      "quality_score": 577
     },
     {
-      "id": "gszy",
-      "name": "光速資源",
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
-      "latency_ms": 281,
+      "id": "wjzy",
+      "name": "無盡資源",
+      "api": "https://api.wujinapi.me/api.php/provide/vod/",
+      "latency_ms": 360,
       "m3u8_ok": true,
       "ts_ok": true,
-      "ts_kbps": 6031,
-      "ts_ttfb_ms": 828,
-      "measured_mbps": 2.94,
+      "ts_kbps": 1057,
+      "ts_ttfb_ms": 640,
+      "measured_mbps": 0.68,
       "ad_splices": 0,
       "ad_clean": true,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2940,
+      "quality_tier": 720,
+      "quality_label": "720P",
+      "bitrate_kbps": 680,
       "has_ads": false,
-      "cdn_host": "gs.gszyi.com",
+      "cdn_host": "v7.wujintsbf.com",
       "sample_count": 20,
-      "latest_time": "2026-12-25 12:06:02",
+      "latest_time": "2026-12-25 13:21:09",
       "categories": [
         {
           "id": 1,
@@ -202,7 +777,7 @@
         },
         {
           "id": 2,
-          "name": "电视剧"
+          "name": "连续剧"
         },
         {
           "id": 3,
@@ -230,11 +805,11 @@
         },
         {
           "id": 10,
-          "name": "剧情片"
+          "name": "恐怖片"
         },
         {
           "id": 11,
-          "name": "恐怖片"
+          "name": "剧情片"
         },
         {
           "id": 12,
@@ -242,654 +817,537 @@
         },
         {
           "id": 13,
-          "name": "大陆剧"
+          "name": "国产剧"
         },
         {
           "id": 14,
-          "name": "欧美剧"
+          "name": "香港剧"
         },
         {
           "id": 15,
-          "name": "港澳剧"
+          "name": "台湾剧"
         },
         {
           "id": 16,
-          "name": "韩剧"
-        },
-        {
-          "id": 20,
-          "name": "动漫电影"
+          "name": "美国剧"
         },
         {
           "id": 21,
-          "name": "日剧"
-        },
-        {
-          "id": 22,
-          "name": "台湾剧"
-        },
-        {
-          "id": 23,
-          "name": "泰剧"
-        },
-        {
-          "id": 24,
-          "name": "记录片"
-        },
-        {
-          "id": 30,
-          "name": "体育赛事"
-        },
-        {
-          "id": 33,
-          "name": "足球"
-        },
-        {
-          "id": 34,
-          "name": "篮球"
-        },
-        {
-          "id": 35,
-          "name": "台球"
-        },
-        {
-          "id": 36,
-          "name": "其他赛事"
-        },
-        {
-          "id": 37,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 38,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 39,
-          "name": "港台综艺"
-        },
-        {
-          "id": 40,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 41,
-          "name": "中国动漫"
-        },
-        {
-          "id": 42,
-          "name": "日本动漫"
-        },
-        {
-          "id": 43,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 44,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 45,
-          "name": "现代都市"
-        },
-        {
-          "id": 46,
-          "name": "穿越年代"
-        },
-        {
-          "id": 47,
-          "name": "言情总裁"
-        },
-        {
-          "id": 48,
-          "name": "重生民国"
-        },
-        {
-          "id": 49,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 50,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "US",
-      "is_overseas": true,
-      "quality_score": 859
-    },
-    {
-      "id": "jszy",
-      "name": "極速資源",
-      "api": "https://jszyapi.com/api.php/provide/vod/",
-      "latency_ms": 485,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 2652,
-      "ts_ttfb_ms": 703,
-      "measured_mbps": 2.74,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2740,
-      "has_ads": false,
-      "cdn_host": "p.jisuts.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 12:09:03",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电视剧"
-        },
-        {
-          "id": 2,
-          "name": "电影"
-        },
-        {
-          "id": 3,
-          "name": "欧美剧"
-        },
-        {
-          "id": 4,
-          "name": "香港剧"
-        },
-        {
-          "id": 5,
-          "name": "韩剧"
-        },
-        {
-          "id": 6,
-          "name": "日剧"
-        },
-        {
-          "id": 7,
-          "name": "马泰剧"
-        },
-        {
-          "id": 9,
-          "name": "动作片"
-        },
-        {
-          "id": 10,
-          "name": "爱情片"
-        },
-        {
-          "id": 11,
-          "name": "喜剧片"
-        },
-        {
-          "id": 12,
-          "name": "科幻片"
-        },
-        {
-          "id": 13,
-          "name": "恐怖片"
-        },
-        {
-          "id": 14,
-          "name": "剧情片"
-        },
-        {
-          "id": 15,
-          "name": "战争片"
-        },
-        {
-          "id": 16,
-          "name": "记录片"
-        },
-        {
-          "id": 17,
-          "name": "动漫"
-        },
-        {
-          "id": 20,
-          "name": "内地剧"
-        },
-        {
-          "id": 23,
-          "name": "动画片"
-        },
-        {
-          "id": 24,
-          "name": "中国动漫"
-        },
-        {
-          "id": 25,
-          "name": "日本动漫"
-        },
-        {
-          "id": 26,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 27,
-          "name": "综艺"
-        },
-        {
-          "id": 28,
-          "name": "台湾剧"
-        },
-        {
-          "id": 29,
-          "name": "体育赛事"
-        },
-        {
-          "id": 30,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 31,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 32,
-          "name": "港台综艺"
-        },
-        {
-          "id": 33,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 34,
-          "name": "灾难片"
-        },
-        {
-          "id": 35,
-          "name": "悬疑片"
-        },
-        {
-          "id": 36,
-          "name": "犯罪片"
-        },
-        {
-          "id": 37,
-          "name": "奇幻片"
-        },
-        {
-          "id": 40,
-          "name": "足球"
-        },
-        {
-          "id": 41,
-          "name": "篮球"
-        },
-        {
-          "id": 42,
-          "name": "台球"
-        },
-        {
-          "id": 43,
-          "name": "其他赛事"
-        },
-        {
-          "id": 45,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 46,
-          "name": "现代都市"
-        },
-        {
-          "id": 47,
-          "name": "穿越年代"
-        },
-        {
-          "id": 48,
-          "name": "言情总裁"
-        },
-        {
-          "id": 49,
-          "name": "重生民国"
-        },
-        {
-          "id": 50,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 52,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "VG",
-      "is_overseas": true,
-      "quality_score": 831
-    },
-    {
-      "id": "hhzy",
-      "name": "豪華資源",
-      "api": "https://hhzyapi.com/api.php/provide/vod/",
-      "latency_ms": 1375,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 7899,
-      "ts_ttfb_ms": 828,
-      "measured_mbps": 1.84,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 1840,
-      "has_ads": false,
-      "cdn_host": "p.hhwenjian.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:42:01",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电视剧"
-        },
-        {
-          "id": 2,
-          "name": "电影"
-        },
-        {
-          "id": 3,
-          "name": "欧美剧"
-        },
-        {
-          "id": 4,
-          "name": "香港剧"
-        },
-        {
-          "id": 5,
-          "name": "韩剧"
-        },
-        {
-          "id": 6,
-          "name": "日剧"
-        },
-        {
-          "id": 7,
-          "name": "马泰剧"
-        },
-        {
-          "id": 9,
-          "name": "动作片"
-        },
-        {
-          "id": 10,
-          "name": "爱情片"
-        },
-        {
-          "id": 11,
-          "name": "喜剧片"
-        },
-        {
-          "id": 12,
-          "name": "科幻片"
-        },
-        {
-          "id": 13,
-          "name": "恐怖片"
-        },
-        {
-          "id": 14,
-          "name": "剧情片"
-        },
-        {
-          "id": 15,
-          "name": "战争片"
-        },
-        {
-          "id": 16,
-          "name": "记录片"
-        },
-        {
-          "id": 17,
-          "name": "动漫"
-        },
-        {
-          "id": 20,
-          "name": "内地剧"
-        },
-        {
-          "id": 23,
-          "name": "动画片"
-        },
-        {
-          "id": 24,
-          "name": "中国动漫"
-        },
-        {
-          "id": 25,
-          "name": "日本动漫"
-        },
-        {
-          "id": 26,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 27,
-          "name": "综艺"
-        },
-        {
-          "id": 28,
-          "name": "台湾剧"
-        },
-        {
-          "id": 30,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 31,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 32,
-          "name": "港台综艺"
-        },
-        {
-          "id": 33,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 34,
-          "name": "灾难片"
-        },
-        {
-          "id": 35,
-          "name": "悬疑片"
-        },
-        {
-          "id": 36,
-          "name": "犯罪片"
-        },
-        {
-          "id": 37,
-          "name": "奇幻片"
-        },
-        {
-          "id": 40,
-          "name": "体育赛事"
-        },
-        {
-          "id": 41,
-          "name": "足球"
-        },
-        {
-          "id": 42,
-          "name": "篮球"
-        },
-        {
-          "id": 43,
-          "name": "台球"
-        },
-        {
-          "id": 44,
-          "name": "其他赛事"
-        },
-        {
-          "id": 45,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 46,
-          "name": "现代都市"
-        },
-        {
-          "id": 47,
-          "name": "穿越年代"
-        },
-        {
-          "id": 48,
-          "name": "言情总裁"
-        },
-        {
-          "id": 49,
-          "name": "重生民国"
-        },
-        {
-          "id": 50,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 51,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "US",
-      "is_overseas": true,
-      "quality_score": 789
-    },
-    {
-      "id": "sbzy",
-      "name": "速播資源",
-      "api": "https://subocaiji.com/api.php/provide/vod/",
-      "latency_ms": 1656,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 3355,
-      "ts_ttfb_ms": 2281,
-      "measured_mbps": 2.1,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "g.xlzyd.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 12:11:08",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "电视剧"
-        },
-        {
-          "id": 3,
-          "name": "动漫"
-        },
-        {
-          "id": 4,
-          "name": "综艺"
-        },
-        {
-          "id": 5,
           "name": "纪录片"
         },
         {
+          "id": 22,
+          "name": "韩国剧"
+        },
+        {
+          "id": 23,
+          "name": "日本剧"
+        },
+        {
+          "id": 24,
+          "name": "海外剧"
+        },
+        {
+          "id": 25,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 26,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 27,
+          "name": "港台综艺"
+        },
+        {
+          "id": 28,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 29,
+          "name": "国产动漫"
+        },
+        {
+          "id": 30,
+          "name": "日韩动漫"
+        },
+        {
+          "id": 31,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 32,
+          "name": "悬疑片"
+        },
+        {
+          "id": 33,
+          "name": "动画片"
+        },
+        {
+          "id": 34,
+          "name": "犯罪片"
+        },
+        {
+          "id": 35,
+          "name": "奇幻片"
+        },
+        {
+          "id": 36,
+          "name": "邵氏电影"
+        },
+        {
+          "id": 37,
+          "name": "泰剧"
+        },
+        {
+          "id": 38,
+          "name": "体育赛事"
+        },
+        {
+          "id": 39,
+          "name": "篮球"
+        },
+        {
+          "id": 42,
+          "name": "港台动漫"
+        },
+        {
+          "id": 43,
+          "name": "海外动漫"
+        },
+        {
+          "id": 44,
+          "name": "演唱会"
+        },
+        {
+          "id": 45,
+          "name": "足球"
+        },
+        {
+          "id": 51,
+          "name": "两性课堂"
+        },
+        {
+          "id": 53,
+          "name": "有声动漫"
+        },
+        {
+          "id": 54,
+          "name": "女频恋爱"
+        },
+        {
+          "id": 55,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 56,
+          "name": "脑洞悬疑"
+        },
+        {
+          "id": 57,
+          "name": "年代穿越"
+        },
+        {
+          "id": 58,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 59,
+          "name": "现代都市"
+        },
+        {
+          "id": 60,
+          "name": "Netflix电影"
+        },
+        {
+          "id": 61,
+          "name": "Netflix自制剧"
+        },
+        {
+          "id": 63,
+          "name": "漫剧"
+        },
+        {
+          "id": 64,
+          "name": "儿童儿歌"
+        }
+      ],
+      "cdn_country": "US",
+      "is_overseas": true,
+      "quality_score": 495
+    },
+    {
+      "id": "niuniu",
+      "name": "牛牛資源",
+      "api": "https://api.niuniuzy.me/api.php/provide/vod/",
+      "latency_ms": 905,
+      "m3u8_ok": true,
+      "ts_ok": true,
+      "ts_kbps": 1321,
+      "ts_ttfb_ms": 671,
+      "measured_mbps": 0.91,
+      "ad_splices": 10,
+      "ad_clean": false,
+      "quality_tier": 1080,
+      "quality_label": "1080P",
+      "bitrate_kbps": 910,
+      "has_ads": false,
+      "cdn_host": "snv13.tscjzy.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 11:43:37",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "电视剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
           "id": 6,
           "name": "动作片"
         },
         {
           "id": 7,
-          "name": "爱情片"
-        },
-        {
-          "id": 8,
-          "name": "科幻片"
-        },
-        {
-          "id": 9,
-          "name": "战争片"
-        },
-        {
-          "id": 10,
-          "name": "剧情片"
-        },
-        {
-          "id": 11,
-          "name": "恐怖片"
-        },
-        {
-          "id": 12,
           "name": "喜剧片"
         },
         {
+          "id": 8,
+          "name": "爱情片"
+        },
+        {
+          "id": 9,
+          "name": "科幻片"
+        },
+        {
+          "id": 10,
+          "name": "恐怖片"
+        },
+        {
+          "id": 11,
+          "name": "剧情片"
+        },
+        {
+          "id": 12,
+          "name": "战争片"
+        },
+        {
           "id": 13,
-          "name": "动漫电影"
+          "name": "国产剧"
         },
         {
           "id": 14,
-          "name": "大陆剧"
+          "name": "欧美剧"
         },
         {
           "id": 15,
-          "name": "台湾剧"
-        },
-        {
-          "id": 16,
           "name": "韩剧"
         },
         {
-          "id": 17,
-          "name": "美剧"
-        },
-        {
-          "id": 18,
-          "name": "港澳剧"
-        },
-        {
-          "id": 20,
+          "id": 16,
           "name": "日剧"
         },
         {
-          "id": 21,
+          "id": 17,
+          "name": "港剧"
+        },
+        {
+          "id": 18,
+          "name": "台剧"
+        },
+        {
+          "id": 19,
           "name": "泰剧"
         },
         {
-          "id": 23,
-          "name": "体育赛事"
+          "id": 20,
+          "name": "纪录片"
         },
         {
-          "id": 24,
-          "name": "中国动漫"
+          "id": 23,
+          "name": "海外剧"
         },
         {
           "id": 25,
-          "name": "日本动漫"
-        },
-        {
-          "id": 26,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 29,
-          "name": "足球"
-        },
-        {
-          "id": 30,
-          "name": "篮球"
-        },
-        {
-          "id": 31,
-          "name": "台球"
-        },
-        {
-          "id": 32,
-          "name": "其他赛事"
-        },
-        {
-          "id": 33,
           "name": "大陆综艺"
         },
         {
-          "id": 34,
+          "id": 26,
           "name": "日韩综艺"
+        },
+        {
+          "id": 27,
+          "name": "港台综艺"
+        },
+        {
+          "id": 28,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 29,
+          "name": "国产动漫"
+        },
+        {
+          "id": 30,
+          "name": "日韩动漫"
+        },
+        {
+          "id": 31,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 39,
+          "name": "动画片"
+        },
+        {
+          "id": 44,
+          "name": "港台动漫"
+        },
+        {
+          "id": 45,
+          "name": "海外动漫"
+        },
+        {
+          "id": 47,
+          "name": "演唱会"
+        },
+        {
+          "id": 48,
+          "name": "体育赛事"
+        },
+        {
+          "id": 49,
+          "name": "篮球"
+        },
+        {
+          "id": 50,
+          "name": "足球"
+        },
+        {
+          "id": 52,
+          "name": "斯诺克"
+        },
+        {
+          "id": 60,
+          "name": "两性课堂"
+        },
+        {
+          "id": 62,
+          "name": "4K电影"
+        },
+        {
+          "id": 63,
+          "name": "有声动漫"
+        },
+        {
+          "id": 64,
+          "name": "女频恋爱"
+        },
+        {
+          "id": 65,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 66,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 67,
+          "name": "年代穿越"
+        },
+        {
+          "id": 68,
+          "name": "脑洞悬疑"
+        },
+        {
+          "id": 69,
+          "name": "现代都市"
+        },
+        {
+          "id": 70,
+          "name": "邵氏电影"
+        },
+        {
+          "id": 71,
+          "name": "Netflix电影"
+        },
+        {
+          "id": 72,
+          "name": "Netflix自制剧"
+        },
+        {
+          "id": 74,
+          "name": "科普学习"
+        },
+        {
+          "id": 75,
+          "name": "漫剧"
+        }
+      ],
+      "cdn_country": "US",
+      "is_overseas": true,
+      "quality_score": 153
+    },
+    {
+      "id": "mdzy",
+      "name": "魔都資源",
+      "api": "https://www.mdzyapi.com/api.php/provide/vod/",
+      "latency_ms": 3733,
+      "m3u8_ok": true,
+      "ts_ok": true,
+      "ts_kbps": 2913,
+      "ts_ttfb_ms": 733,
+      "measured_mbps": 2.2,
+      "ad_splices": 8,
+      "ad_clean": false,
+      "quality_tier": 1080,
+      "quality_label": "1080P",
+      "bitrate_kbps": 2591,
+      "has_ads": false,
+      "cdn_host": "bf.modujx17.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:42:58",
+      "categories": [
+        {
+          "id": 1,
+          "name": "国产动漫"
+        },
+        {
+          "id": 2,
+          "name": "日韩动漫"
+        },
+        {
+          "id": 3,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 4,
+          "name": "港台动漫"
+        },
+        {
+          "id": 5,
+          "name": "动漫电影"
+        },
+        {
+          "id": 7,
+          "name": "电影"
+        },
+        {
+          "id": 8,
+          "name": "连续剧"
+        },
+        {
+          "id": 9,
+          "name": "综艺"
+        },
+        {
+          "id": 10,
+          "name": "动作片"
+        },
+        {
+          "id": 11,
+          "name": "喜剧片"
+        },
+        {
+          "id": 12,
+          "name": "爱情片"
+        },
+        {
+          "id": 13,
+          "name": "科幻片"
+        },
+        {
+          "id": 14,
+          "name": "恐怖片"
+        },
+        {
+          "id": 15,
+          "name": "剧情片"
+        },
+        {
+          "id": 16,
+          "name": "战争片"
+        },
+        {
+          "id": 17,
+          "name": "惊悚片"
+        },
+        {
+          "id": 18,
+          "name": "家庭片"
+        },
+        {
+          "id": 19,
+          "name": "古装片"
+        },
+        {
+          "id": 20,
+          "name": "历史片"
+        },
+        {
+          "id": 21,
+          "name": "悬疑片"
+        },
+        {
+          "id": 22,
+          "name": "犯罪片"
+        },
+        {
+          "id": 23,
+          "name": "灾难片"
+        },
+        {
+          "id": 24,
+          "name": "记录片"
+        },
+        {
+          "id": 25,
+          "name": "短片"
+        },
+        {
+          "id": 26,
+          "name": "国产剧"
+        },
+        {
+          "id": 27,
+          "name": "香港剧"
+        },
+        {
+          "id": 28,
+          "name": "韩国剧"
+        },
+        {
+          "id": 29,
+          "name": "欧美剧"
+        },
+        {
+          "id": 30,
+          "name": "台湾剧"
+        },
+        {
+          "id": 31,
+          "name": "日本剧"
+        },
+        {
+          "id": 32,
+          "name": "海外剧"
+        },
+        {
+          "id": 33,
+          "name": "泰国剧"
+        },
+        {
+          "id": 34,
+          "name": "大陆综艺"
         },
         {
           "id": 35,
@@ -897,56 +1355,40 @@
         },
         {
           "id": 36,
-          "name": "欧美综艺"
+          "name": "日韩综艺"
         },
         {
           "id": 37,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 38,
-          "name": "现代都市"
-        },
-        {
-          "id": 39,
-          "name": "穿越年代"
+          "name": "欧美综艺"
         },
         {
           "id": 40,
-          "name": "言情总裁"
+          "name": "体育"
         },
         {
           "id": 41,
-          "name": "重生民国"
-        },
-        {
-          "id": 42,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 43,
-          "name": "脑洞悬疑"
+          "name": "足球"
         }
       ],
       "cdn_country": "US",
       "is_overseas": true,
-      "quality_score": 776
+      "quality_score": 147
     },
     {
       "id": "snzy",
       "name": "索尼資源",
       "api": "https://suoniapi.com/api.php/provide/vod/",
-      "latency_ms": 360,
+      "latency_ms": 1313,
       "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 642,
-      "ts_ttfb_ms": 750,
-      "measured_mbps": 0.4,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
       "ad_splices": 0,
       "ad_clean": true,
       "quality_tier": 1080,
       "quality_label": "1080P",
-      "bitrate_kbps": 400,
+      "bitrate_kbps": 0,
       "has_ads": false,
       "cdn_host": "snv15.tscjzy.com",
       "sample_count": 20,
@@ -1153,29 +1595,431 @@
           "name": "儿童儿歌"
         }
       ],
-      "cdn_country": "US",
+      "cdn_country": "TW",
       "is_overseas": true,
-      "quality_score": 721
+      "quality_score": 528
     },
     {
-      "id": "mtzy",
-      "name": "茅台資源",
-      "api": "https://caiji.maotaizy.cc/api.php/provide/vod/",
-      "latency_ms": 2468,
+      "id": "jszy",
+      "name": "極速資源",
+      "api": "https://jszyapi.com/api.php/provide/vod/",
+      "latency_ms": 360,
       "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 2550,
-      "ts_ttfb_ms": 593,
-      "measured_mbps": 1.31,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
       "ad_splices": 0,
       "ad_clean": true,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 1683,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
       "has_ads": false,
-      "cdn_host": "vodcnd17.sbjxc.com",
+      "cdn_host": "p.jisuts.com",
       "sample_count": 20,
-      "latest_time": "2026-12-25 10:47:06",
+      "latest_time": "2026-12-25 13:42:06",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电视剧"
+        },
+        {
+          "id": 2,
+          "name": "电影"
+        },
+        {
+          "id": 3,
+          "name": "欧美剧"
+        },
+        {
+          "id": 4,
+          "name": "香港剧"
+        },
+        {
+          "id": 5,
+          "name": "韩剧"
+        },
+        {
+          "id": 6,
+          "name": "日剧"
+        },
+        {
+          "id": 7,
+          "name": "马泰剧"
+        },
+        {
+          "id": 9,
+          "name": "动作片"
+        },
+        {
+          "id": 10,
+          "name": "爱情片"
+        },
+        {
+          "id": 11,
+          "name": "喜剧片"
+        },
+        {
+          "id": 12,
+          "name": "科幻片"
+        },
+        {
+          "id": 13,
+          "name": "恐怖片"
+        },
+        {
+          "id": 14,
+          "name": "剧情片"
+        },
+        {
+          "id": 15,
+          "name": "战争片"
+        },
+        {
+          "id": 16,
+          "name": "记录片"
+        },
+        {
+          "id": 17,
+          "name": "动漫"
+        },
+        {
+          "id": 20,
+          "name": "内地剧"
+        },
+        {
+          "id": 23,
+          "name": "动画片"
+        },
+        {
+          "id": 24,
+          "name": "中国动漫"
+        },
+        {
+          "id": 25,
+          "name": "日本动漫"
+        },
+        {
+          "id": 26,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 27,
+          "name": "综艺"
+        },
+        {
+          "id": 28,
+          "name": "台湾剧"
+        },
+        {
+          "id": 29,
+          "name": "体育赛事"
+        },
+        {
+          "id": 30,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 31,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 32,
+          "name": "港台综艺"
+        },
+        {
+          "id": 33,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 34,
+          "name": "灾难片"
+        },
+        {
+          "id": 35,
+          "name": "悬疑片"
+        },
+        {
+          "id": 36,
+          "name": "犯罪片"
+        },
+        {
+          "id": 37,
+          "name": "奇幻片"
+        },
+        {
+          "id": 40,
+          "name": "足球"
+        },
+        {
+          "id": 41,
+          "name": "篮球"
+        },
+        {
+          "id": 42,
+          "name": "台球"
+        },
+        {
+          "id": 43,
+          "name": "其他赛事"
+        },
+        {
+          "id": 45,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 46,
+          "name": "现代都市"
+        },
+        {
+          "id": 47,
+          "name": "穿越年代"
+        },
+        {
+          "id": 48,
+          "name": "言情总裁"
+        },
+        {
+          "id": 49,
+          "name": "重生民国"
+        },
+        {
+          "id": 50,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 52,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 411
+    },
+    {
+      "id": "bdzy",
+      "name": "百度資源",
+      "api": "https://api.apibdzy.com/api.php/provide/vod/",
+      "latency_ms": 405,
+      "m3u8_ok": true,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": true,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "tsb3.bdzybf22.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:32:26",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "电视剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "喜剧片"
+        },
+        {
+          "id": 8,
+          "name": "爱情片"
+        },
+        {
+          "id": 9,
+          "name": "科幻片"
+        },
+        {
+          "id": 10,
+          "name": "恐怖片"
+        },
+        {
+          "id": 11,
+          "name": "剧情片"
+        },
+        {
+          "id": 12,
+          "name": "战争片"
+        },
+        {
+          "id": 13,
+          "name": "大陆剧"
+        },
+        {
+          "id": 14,
+          "name": "欧美剧"
+        },
+        {
+          "id": 15,
+          "name": "韩剧"
+        },
+        {
+          "id": 16,
+          "name": "日剧"
+        },
+        {
+          "id": 17,
+          "name": "港澳剧"
+        },
+        {
+          "id": 18,
+          "name": "台湾剧"
+        },
+        {
+          "id": 19,
+          "name": "泰剧"
+        },
+        {
+          "id": 20,
+          "name": "纪录片"
+        },
+        {
+          "id": 23,
+          "name": "其他剧"
+        },
+        {
+          "id": 25,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 26,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 27,
+          "name": "港台综艺"
+        },
+        {
+          "id": 28,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 29,
+          "name": "国产动漫"
+        },
+        {
+          "id": 30,
+          "name": "日韩动漫"
+        },
+        {
+          "id": 31,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 39,
+          "name": "动画电影"
+        },
+        {
+          "id": 44,
+          "name": "港台动漫"
+        },
+        {
+          "id": 45,
+          "name": "海外动漫"
+        },
+        {
+          "id": 47,
+          "name": "演唱会"
+        },
+        {
+          "id": 48,
+          "name": "体育赛事"
+        },
+        {
+          "id": 49,
+          "name": "篮球"
+        },
+        {
+          "id": 50,
+          "name": "足球"
+        },
+        {
+          "id": 52,
+          "name": "斯诺克"
+        },
+        {
+          "id": 60,
+          "name": "两性课堂"
+        },
+        {
+          "id": 62,
+          "name": "4K电影"
+        },
+        {
+          "id": 63,
+          "name": "有声动漫"
+        },
+        {
+          "id": 64,
+          "name": "女频恋爱"
+        },
+        {
+          "id": 65,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 66,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 67,
+          "name": "年代穿越"
+        },
+        {
+          "id": 68,
+          "name": "脑洞悬疑"
+        },
+        {
+          "id": 69,
+          "name": "现代都市"
+        },
+        {
+          "id": 70,
+          "name": "邵氏电影"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 410
+    },
+    {
+      "id": "yhzy",
+      "name": "櫻花資源",
+      "api": "https://m3u8.apiyhzy.com/api.php/provide/vod/",
+      "latency_ms": 781,
+      "m3u8_ok": true,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 1,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "v12.adfg8.vip",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:00:14",
       "categories": [
         {
           "id": 1,
@@ -1187,15 +2031,11 @@
         },
         {
           "id": 3,
-          "name": "综艺片"
+          "name": "综艺"
         },
         {
           "id": 4,
           "name": "动漫"
-        },
-        {
-          "id": 5,
-          "name": "纪录片"
         },
         {
           "id": 6,
@@ -1203,11 +2043,11 @@
         },
         {
           "id": 7,
-          "name": "爱情片"
+          "name": "喜剧片"
         },
         {
           "id": 8,
-          "name": "喜剧片"
+          "name": "爱情片"
         },
         {
           "id": 9,
@@ -1235,51 +2075,51 @@
         },
         {
           "id": 15,
-          "name": "欧美剧"
-        },
-        {
-          "id": 16,
-          "name": "韩剧"
-        },
-        {
-          "id": 20,
-          "name": "动漫电影"
-        },
-        {
-          "id": 21,
-          "name": "泰国剧"
-        },
-        {
-          "id": 22,
-          "name": "日本剧"
-        },
-        {
-          "id": 23,
           "name": "台湾剧"
         },
         {
+          "id": 16,
+          "name": "韩国剧"
+        },
+        {
+          "id": 20,
+          "name": "犯罪片"
+        },
+        {
+          "id": 21,
+          "name": "纪录片"
+        },
+        {
+          "id": 22,
+          "name": "动画电影"
+        },
+        {
+          "id": 23,
+          "name": "日本剧"
+        },
+        {
           "id": 24,
-          "name": "海外剧"
+          "name": "欧美剧"
         },
         {
           "id": 25,
-          "name": "大陆综艺"
+          "name": "海外剧"
         },
         {
           "id": 26,
-          "name": "日韩综艺"
+          "name": "大陆综艺"
         },
         {
           "id": 27,
-          "name": "港台综艺"
+          "name": "日韩综艺"
         },
         {
           "id": 28,
-          "name": "欧美综艺"
+          "name": "港台综艺"
         },
         {
           "id": 29,
-          "name": "演唱会"
+          "name": "欧美综艺"
         },
         {
           "id": 30,
@@ -1296,46 +2136,199 @@
         {
           "id": 33,
           "name": "海外动漫"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 41
+    },
+    {
+      "id": "zy360",
+      "name": "360資源",
+      "api": "https://360zy.com/api.php/provide/vod/",
+      "latency_ms": 1156,
+      "m3u8_ok": true,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 5,
+      "ad_clean": false,
+      "quality_tier": 720,
+      "quality_label": "720P",
+      "bitrate_kbps": 839,
+      "has_ads": false,
+      "cdn_host": "vod1.maowushi.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:40:02",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "连续剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "喜剧片"
+        },
+        {
+          "id": 8,
+          "name": "爱情片"
+        },
+        {
+          "id": 9,
+          "name": "科幻片"
+        },
+        {
+          "id": 10,
+          "name": "恐怖片"
+        },
+        {
+          "id": 11,
+          "name": "剧情片"
+        },
+        {
+          "id": 12,
+          "name": "战争片"
+        },
+        {
+          "id": 13,
+          "name": "国产剧"
+        },
+        {
+          "id": 14,
+          "name": "香港剧"
+        },
+        {
+          "id": 15,
+          "name": "韩国剧"
+        },
+        {
+          "id": 16,
+          "name": "欧美剧"
+        },
+        {
+          "id": 17,
+          "name": "体育"
+        },
+        {
+          "id": 18,
+          "name": "NBA"
+        },
+        {
+          "id": 20,
+          "name": "惊悚片"
+        },
+        {
+          "id": 21,
+          "name": "家庭篇"
+        },
+        {
+          "id": 22,
+          "name": "古装片"
+        },
+        {
+          "id": 23,
+          "name": "历史片"
+        },
+        {
+          "id": 24,
+          "name": "悬疑片"
+        },
+        {
+          "id": 25,
+          "name": "犯罪片"
+        },
+        {
+          "id": 26,
+          "name": "灾难片"
+        },
+        {
+          "id": 27,
+          "name": "纪录片"
+        },
+        {
+          "id": 28,
+          "name": "短片"
+        },
+        {
+          "id": 29,
+          "name": "动画片"
+        },
+        {
+          "id": 30,
+          "name": "台湾剧"
+        },
+        {
+          "id": 31,
+          "name": "日本剧"
+        },
+        {
+          "id": 32,
+          "name": "海外剧"
+        },
+        {
+          "id": 33,
+          "name": "泰国剧"
+        },
+        {
+          "id": 34,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 35,
+          "name": "港台综艺"
         },
         {
           "id": 36,
-          "name": "体育赛事"
+          "name": "日韩综艺"
+        },
+        {
+          "id": 37,
+          "name": "欧美综艺"
         },
         {
           "id": 38,
-          "name": "篮球"
+          "name": "国产动漫"
         },
         {
           "id": 39,
-          "name": "足球"
+          "name": "欧美动漫"
         },
         {
           "id": 40,
-          "name": "网球"
+          "name": "日韩动漫"
         },
         {
           "id": 41,
-          "name": "斯诺克"
+          "name": "足球"
         },
         {
           "id": 42,
-          "name": "LPL"
+          "name": "篮球"
         },
         {
           "id": 43,
-          "name": "重生民国"
-        },
-        {
-          "id": 44,
-          "name": "穿越现代"
+          "name": "未分类"
         },
         {
           "id": 45,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 46,
-          "name": "言情总裁"
+          "name": "西部片"
         },
         {
           "id": 47,
@@ -1343,249 +2336,792 @@
         },
         {
           "id": 48,
-          "name": "古装仙侠"
+          "name": "脑洞悬疑"
         },
         {
           "id": 49,
-          "name": "悬疑烧脑"
+          "name": "年代穿越"
         },
         {
           "id": 50,
-          "name": "惊悚片"
+          "name": "古装仙侠"
+        },
+        {
+          "id": 51,
+          "name": "反转爽剧"
         },
         {
           "id": 52,
-          "name": "娱乐新闻"
-        },
-        {
-          "id": 56,
-          "name": "AI动漫"
-        },
-        {
-          "id": 57,
-          "name": "记录片"
-        }
-      ],
-      "cdn_country": "US",
-      "is_overseas": true,
-      "quality_score": 717
-    },
-    {
-      "id": "bfzy",
-      "name": "暴風資源",
-      "api": "https://bfzyapi.com/api.php/provide/vod/",
-      "latency_ms": 311,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 1633,
-      "ts_ttfb_ms": 1250,
-      "measured_mbps": 2.47,
-      "ad_splices": 2,
-      "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2470,
-      "has_ads": false,
-      "cdn_host": "v.fengbao14.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 12:10:53",
-      "categories": [
-        {
-          "id": 20,
-          "name": "电影片"
-        },
-        {
-          "id": 21,
-          "name": "动作片"
-        },
-        {
-          "id": 22,
-          "name": "喜剧片"
-        },
-        {
-          "id": 23,
-          "name": "恐怖片"
-        },
-        {
-          "id": 24,
-          "name": "科幻片"
-        },
-        {
-          "id": 25,
-          "name": "爱情片"
-        },
-        {
-          "id": 26,
-          "name": "剧情片"
-        },
-        {
-          "id": 27,
-          "name": "战争片"
-        },
-        {
-          "id": 28,
-          "name": "纪录片"
-        },
-        {
-          "id": 30,
-          "name": "连续剧"
-        },
-        {
-          "id": 31,
-          "name": "国产剧"
-        },
-        {
-          "id": 32,
-          "name": "欧美剧"
-        },
-        {
-          "id": 33,
-          "name": "香港剧"
-        },
-        {
-          "id": 34,
-          "name": "韩国剧"
-        },
-        {
-          "id": 35,
-          "name": "台湾剧"
-        },
-        {
-          "id": 36,
-          "name": "日本剧"
-        },
-        {
-          "id": 37,
-          "name": "海外剧"
-        },
-        {
-          "id": 38,
-          "name": "泰国剧"
-        },
-        {
-          "id": 39,
-          "name": "动漫片"
-        },
-        {
-          "id": 40,
-          "name": "国产动漫"
-        },
-        {
-          "id": 41,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 42,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 43,
-          "name": "港台动漫"
-        },
-        {
-          "id": 44,
-          "name": "海外动漫"
-        },
-        {
-          "id": 45,
-          "name": "综艺片"
-        },
-        {
-          "id": 46,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 47,
-          "name": "港台综艺"
-        },
-        {
-          "id": 48,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 49,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 50,
-          "name": "动画片"
+          "name": "女频恋爱"
         },
         {
           "id": 53,
+          "name": "成长逆袭"
+        }
+      ],
+      "cdn_country": "UA",
+      "is_overseas": true,
+      "quality_score": -280
+    },
+    {
+      "id": "hhzy",
+      "name": "豪華資源",
+      "api": "https://hhzyapi.com/api.php/provide/vod/",
+      "latency_ms": 328,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "play.hhuus.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:42:02",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电视剧"
+        },
+        {
+          "id": 2,
+          "name": "电影"
+        },
+        {
+          "id": 3,
+          "name": "欧美剧"
+        },
+        {
+          "id": 4,
+          "name": "香港剧"
+        },
+        {
+          "id": 5,
+          "name": "韩剧"
+        },
+        {
+          "id": 6,
+          "name": "日剧"
+        },
+        {
+          "id": 7,
+          "name": "马泰剧"
+        },
+        {
+          "id": 9,
+          "name": "动作片"
+        },
+        {
+          "id": 10,
+          "name": "爱情片"
+        },
+        {
+          "id": 11,
+          "name": "喜剧片"
+        },
+        {
+          "id": 12,
+          "name": "科幻片"
+        },
+        {
+          "id": 13,
+          "name": "恐怖片"
+        },
+        {
+          "id": 14,
+          "name": "剧情片"
+        },
+        {
+          "id": 15,
+          "name": "战争片"
+        },
+        {
+          "id": 16,
+          "name": "记录片"
+        },
+        {
+          "id": 17,
+          "name": "动漫"
+        },
+        {
+          "id": 20,
+          "name": "内地剧"
+        },
+        {
+          "id": 23,
+          "name": "动画片"
+        },
+        {
+          "id": 24,
+          "name": "中国动漫"
+        },
+        {
+          "id": 25,
+          "name": "日本动漫"
+        },
+        {
+          "id": 26,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 27,
+          "name": "综艺"
+        },
+        {
+          "id": 28,
+          "name": "台湾剧"
+        },
+        {
+          "id": 30,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 31,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 32,
+          "name": "港台综艺"
+        },
+        {
+          "id": 33,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 34,
+          "name": "灾难片"
+        },
+        {
+          "id": 35,
+          "name": "悬疑片"
+        },
+        {
+          "id": 36,
+          "name": "犯罪片"
+        },
+        {
+          "id": 37,
+          "name": "奇幻片"
+        },
+        {
+          "id": 40,
           "name": "体育赛事"
         },
         {
-          "id": 54,
+          "id": 41,
           "name": "足球"
         },
         {
-          "id": 55,
+          "id": 42,
           "name": "篮球"
         },
         {
-          "id": 56,
-          "name": "网球"
+          "id": 43,
+          "name": "台球"
         },
         {
-          "id": 57,
-          "name": "斯诺克"
+          "id": 44,
+          "name": "其他赛事"
         },
         {
-          "id": 59,
-          "name": "重生民国"
+          "id": 45,
+          "name": "古装仙侠"
         },
         {
-          "id": 60,
+          "id": 46,
+          "name": "现代都市"
+        },
+        {
+          "id": 47,
           "name": "穿越年代"
         },
         {
-          "id": 61,
-          "name": "现代言情"
+          "id": 48,
+          "name": "言情总裁"
         },
         {
-          "id": 62,
-          "name": "反转爽文"
+          "id": 49,
+          "name": "重生民国"
         },
         {
-          "id": 63,
-          "name": "女恋总裁"
+          "id": 50,
+          "name": "反转爽剧"
         },
         {
-          "id": 64,
-          "name": "闪婚离婚"
-        },
-        {
-          "id": 65,
-          "name": "都市脑洞"
-        },
-        {
-          "id": 66,
-          "name": "古装仙侠"
+          "id": 51,
+          "name": "脑洞悬疑"
         }
       ],
-      "cdn_country": "VG",
+      "cdn_country": "TW",
       "is_overseas": true,
-      "quality_score": 240
+      "quality_score": 272
+    },
+    {
+      "id": "gszy",
+      "name": "光速資源",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
+      "latency_ms": 360,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "v.gsuus.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:40:03",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "电视剧"
+        },
+        {
+          "id": 3,
+          "name": "综艺"
+        },
+        {
+          "id": 4,
+          "name": "动漫"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "喜剧片"
+        },
+        {
+          "id": 8,
+          "name": "爱情片"
+        },
+        {
+          "id": 9,
+          "name": "科幻片"
+        },
+        {
+          "id": 10,
+          "name": "剧情片"
+        },
+        {
+          "id": 11,
+          "name": "恐怖片"
+        },
+        {
+          "id": 12,
+          "name": "战争片"
+        },
+        {
+          "id": 13,
+          "name": "大陆剧"
+        },
+        {
+          "id": 14,
+          "name": "欧美剧"
+        },
+        {
+          "id": 15,
+          "name": "港澳剧"
+        },
+        {
+          "id": 16,
+          "name": "韩剧"
+        },
+        {
+          "id": 20,
+          "name": "动漫电影"
+        },
+        {
+          "id": 21,
+          "name": "日剧"
+        },
+        {
+          "id": 22,
+          "name": "台湾剧"
+        },
+        {
+          "id": 23,
+          "name": "泰剧"
+        },
+        {
+          "id": 24,
+          "name": "记录片"
+        },
+        {
+          "id": 30,
+          "name": "体育赛事"
+        },
+        {
+          "id": 33,
+          "name": "足球"
+        },
+        {
+          "id": 34,
+          "name": "篮球"
+        },
+        {
+          "id": 35,
+          "name": "台球"
+        },
+        {
+          "id": 36,
+          "name": "其他赛事"
+        },
+        {
+          "id": 37,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 38,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 39,
+          "name": "港台综艺"
+        },
+        {
+          "id": 40,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 41,
+          "name": "中国动漫"
+        },
+        {
+          "id": 42,
+          "name": "日本动漫"
+        },
+        {
+          "id": 43,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 44,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 45,
+          "name": "现代都市"
+        },
+        {
+          "id": 46,
+          "name": "穿越年代"
+        },
+        {
+          "id": 47,
+          "name": "言情总裁"
+        },
+        {
+          "id": 48,
+          "name": "重生民国"
+        },
+        {
+          "id": 49,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 50,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 271
+    },
+    {
+      "id": "hyzy",
+      "name": "虎牙資源",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/",
+      "latency_ms": 360,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "1080p.huyall.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:21:01",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电视剧"
+        },
+        {
+          "id": 2,
+          "name": "电影"
+        },
+        {
+          "id": 3,
+          "name": "欧美剧"
+        },
+        {
+          "id": 4,
+          "name": "香港剧"
+        },
+        {
+          "id": 5,
+          "name": "韩剧"
+        },
+        {
+          "id": 6,
+          "name": "日剧"
+        },
+        {
+          "id": 7,
+          "name": "马泰剧"
+        },
+        {
+          "id": 9,
+          "name": "动作片"
+        },
+        {
+          "id": 10,
+          "name": "爱情片"
+        },
+        {
+          "id": 11,
+          "name": "喜剧片"
+        },
+        {
+          "id": 12,
+          "name": "科幻片"
+        },
+        {
+          "id": 13,
+          "name": "恐怖片"
+        },
+        {
+          "id": 14,
+          "name": "剧情片"
+        },
+        {
+          "id": 15,
+          "name": "战争片"
+        },
+        {
+          "id": 16,
+          "name": "记录片"
+        },
+        {
+          "id": 17,
+          "name": "动漫"
+        },
+        {
+          "id": 20,
+          "name": "内地剧"
+        },
+        {
+          "id": 23,
+          "name": "动画片"
+        },
+        {
+          "id": 24,
+          "name": "中国动漫"
+        },
+        {
+          "id": 25,
+          "name": "日本动漫"
+        },
+        {
+          "id": 26,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 27,
+          "name": "综艺"
+        },
+        {
+          "id": 28,
+          "name": "台湾剧"
+        },
+        {
+          "id": 29,
+          "name": "体育赛事"
+        },
+        {
+          "id": 32,
+          "name": "足球"
+        },
+        {
+          "id": 33,
+          "name": "篮球"
+        },
+        {
+          "id": 34,
+          "name": "台球"
+        },
+        {
+          "id": 35,
+          "name": "其他赛事"
+        },
+        {
+          "id": 38,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 39,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 40,
+          "name": "港台综艺"
+        },
+        {
+          "id": 41,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 42,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 43,
+          "name": "现代都市"
+        },
+        {
+          "id": 44,
+          "name": "穿越年代"
+        },
+        {
+          "id": 45,
+          "name": "言情总裁"
+        },
+        {
+          "id": 46,
+          "name": "重生民国"
+        },
+        {
+          "id": 47,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 48,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 271
+    },
+    {
+      "id": "sbzy",
+      "name": "速播資源",
+      "api": "https://subocaiji.com/api.php/provide/vod/",
+      "latency_ms": 375,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "play.xluuss.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:41:07",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "电视剧"
+        },
+        {
+          "id": 3,
+          "name": "动漫"
+        },
+        {
+          "id": 4,
+          "name": "综艺"
+        },
+        {
+          "id": 5,
+          "name": "纪录片"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "爱情片"
+        },
+        {
+          "id": 8,
+          "name": "科幻片"
+        },
+        {
+          "id": 9,
+          "name": "战争片"
+        },
+        {
+          "id": 10,
+          "name": "剧情片"
+        },
+        {
+          "id": 11,
+          "name": "恐怖片"
+        },
+        {
+          "id": 12,
+          "name": "喜剧片"
+        },
+        {
+          "id": 13,
+          "name": "动漫电影"
+        },
+        {
+          "id": 14,
+          "name": "大陆剧"
+        },
+        {
+          "id": 15,
+          "name": "台湾剧"
+        },
+        {
+          "id": 16,
+          "name": "韩剧"
+        },
+        {
+          "id": 17,
+          "name": "美剧"
+        },
+        {
+          "id": 18,
+          "name": "港澳剧"
+        },
+        {
+          "id": 20,
+          "name": "日剧"
+        },
+        {
+          "id": 21,
+          "name": "泰剧"
+        },
+        {
+          "id": 23,
+          "name": "体育赛事"
+        },
+        {
+          "id": 24,
+          "name": "中国动漫"
+        },
+        {
+          "id": 25,
+          "name": "日本动漫"
+        },
+        {
+          "id": 26,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 29,
+          "name": "足球"
+        },
+        {
+          "id": 30,
+          "name": "篮球"
+        },
+        {
+          "id": 31,
+          "name": "台球"
+        },
+        {
+          "id": 32,
+          "name": "其他赛事"
+        },
+        {
+          "id": 33,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 34,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 35,
+          "name": "港台综艺"
+        },
+        {
+          "id": 36,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 37,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 38,
+          "name": "现代都市"
+        },
+        {
+          "id": 39,
+          "name": "穿越年代"
+        },
+        {
+          "id": 40,
+          "name": "言情总裁"
+        },
+        {
+          "id": 41,
+          "name": "重生民国"
+        },
+        {
+          "id": 42,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 43,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 271
     },
     {
       "id": "zdzy",
       "name": "最大資源",
       "api": "https://api.zuidapi.com/api.php/provide/vod/",
-      "latency_ms": 703,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 2651,
-      "ts_ttfb_ms": 625,
-      "measured_mbps": 2.15,
-      "ad_splices": 16,
+      "latency_ms": 578,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
       "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2150,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
       "has_ads": false,
-      "cdn_host": "snv15.tscjzy.com",
+      "cdn_host": "v15.zuidazym3u8.com",
       "sample_count": 20,
-      "latest_time": "2026-12-25 11:26:56",
+      "latest_time": "2026-12-25 13:36:25",
       "categories": [
         {
           "id": 1,
@@ -1784,29 +3320,226 @@
           "name": "漫剧"
         }
       ],
-      "cdn_country": "US",
+      "cdn_country": "TW",
       "is_overseas": true,
-      "quality_score": 219
+      "quality_score": 266
+    },
+    {
+      "id": "xlzy",
+      "name": "新浪資源",
+      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod/",
+      "latency_ms": 1235,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
+      "ad_clean": false,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
+      "has_ads": false,
+      "cdn_host": "play.xluuss.com",
+      "sample_count": 20,
+      "latest_time": "2026-12-25 13:43:03",
+      "categories": [
+        {
+          "id": 1,
+          "name": "电影"
+        },
+        {
+          "id": 2,
+          "name": "电视剧"
+        },
+        {
+          "id": 3,
+          "name": "动漫"
+        },
+        {
+          "id": 4,
+          "name": "综艺"
+        },
+        {
+          "id": 5,
+          "name": "纪录片"
+        },
+        {
+          "id": 6,
+          "name": "动作片"
+        },
+        {
+          "id": 7,
+          "name": "爱情片"
+        },
+        {
+          "id": 8,
+          "name": "科幻片"
+        },
+        {
+          "id": 9,
+          "name": "战争片"
+        },
+        {
+          "id": 10,
+          "name": "剧情片"
+        },
+        {
+          "id": 11,
+          "name": "恐怖片"
+        },
+        {
+          "id": 12,
+          "name": "喜剧片"
+        },
+        {
+          "id": 13,
+          "name": "大陆剧"
+        },
+        {
+          "id": 14,
+          "name": "港澳剧"
+        },
+        {
+          "id": 15,
+          "name": "台湾剧"
+        },
+        {
+          "id": 16,
+          "name": "欧美剧"
+        },
+        {
+          "id": 17,
+          "name": "动画片"
+        },
+        {
+          "id": 18,
+          "name": "韩剧"
+        },
+        {
+          "id": 20,
+          "name": "日剧"
+        },
+        {
+          "id": 21,
+          "name": "泰剧"
+        },
+        {
+          "id": 23,
+          "name": "体育"
+        },
+        {
+          "id": 26,
+          "name": "足球"
+        },
+        {
+          "id": 27,
+          "name": "篮球"
+        },
+        {
+          "id": 28,
+          "name": "台球"
+        },
+        {
+          "id": 29,
+          "name": "其他赛事"
+        },
+        {
+          "id": 38,
+          "name": "中国动漫"
+        },
+        {
+          "id": 39,
+          "name": "日本动漫"
+        },
+        {
+          "id": 40,
+          "name": "欧美动漫"
+        },
+        {
+          "id": 41,
+          "name": "灾难片"
+        },
+        {
+          "id": 42,
+          "name": "悬疑片"
+        },
+        {
+          "id": 43,
+          "name": "犯罪片"
+        },
+        {
+          "id": 44,
+          "name": "奇幻片"
+        },
+        {
+          "id": 45,
+          "name": "大陆综艺"
+        },
+        {
+          "id": 46,
+          "name": "日韩综艺"
+        },
+        {
+          "id": 47,
+          "name": "港台综艺"
+        },
+        {
+          "id": 48,
+          "name": "欧美综艺"
+        },
+        {
+          "id": 49,
+          "name": "古装仙侠"
+        },
+        {
+          "id": 50,
+          "name": "现代都市"
+        },
+        {
+          "id": 51,
+          "name": "穿越年代"
+        },
+        {
+          "id": 52,
+          "name": "言情总裁"
+        },
+        {
+          "id": 53,
+          "name": "重生民国"
+        },
+        {
+          "id": 54,
+          "name": "反转爽剧"
+        },
+        {
+          "id": 55,
+          "name": "脑洞悬疑"
+        }
+      ],
+      "cdn_country": "TW",
+      "is_overseas": true,
+      "quality_score": 250
     },
     {
       "id": "ikun",
       "name": "愛坤資源",
       "api": "https://ikunzyapi.com/api.php/provide/vod/",
-      "latency_ms": 1688,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 2257,
-      "ts_ttfb_ms": 719,
-      "measured_mbps": 1.75,
-      "ad_splices": 5,
+      "latency_ms": 1625,
+      "m3u8_ok": false,
+      "ts_ok": false,
+      "ts_kbps": 0,
+      "ts_ttfb_ms": 0,
+      "measured_mbps": 0.0,
+      "ad_splices": 0,
       "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2043,
+      "quality_tier": 0,
+      "quality_label": "HD",
+      "bitrate_kbps": 0,
       "has_ads": false,
-      "cdn_host": "kkzycdn.com",
+      "cdn_host": "bfikuncdn.com",
       "sample_count": 20,
-      "latest_time": "2026-12-24 23:52:18",
+      "latest_time": "2026-12-25 13:24:15",
       "categories": [
         {
           "id": 1,
@@ -2009,1959 +3742,29 @@
           "name": "篮球"
         }
       ],
-      "cdn_country": "US",
-      "is_overseas": true,
-      "quality_score": 175
-    },
-    {
-      "id": "zy360",
-      "name": "360資源",
-      "api": "https://360zy.com/api.php/provide/vod/",
-      "latency_ms": 1218,
-      "m3u8_ok": true,
-      "ts_ok": true,
-      "ts_kbps": 274,
-      "ts_ttfb_ms": 780,
-      "measured_mbps": 0.15,
-      "ad_splices": 2,
-      "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2080,
-      "has_ads": false,
-      "cdn_host": "vod1.maowushi.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:39:50",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "连续剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "喜剧片"
-        },
-        {
-          "id": 8,
-          "name": "爱情片"
-        },
-        {
-          "id": 9,
-          "name": "科幻片"
-        },
-        {
-          "id": 10,
-          "name": "恐怖片"
-        },
-        {
-          "id": 11,
-          "name": "剧情片"
-        },
-        {
-          "id": 12,
-          "name": "战争片"
-        },
-        {
-          "id": 13,
-          "name": "国产剧"
-        },
-        {
-          "id": 14,
-          "name": "香港剧"
-        },
-        {
-          "id": 15,
-          "name": "韩国剧"
-        },
-        {
-          "id": 16,
-          "name": "欧美剧"
-        },
-        {
-          "id": 17,
-          "name": "体育"
-        },
-        {
-          "id": 18,
-          "name": "NBA"
-        },
-        {
-          "id": 20,
-          "name": "惊悚片"
-        },
-        {
-          "id": 21,
-          "name": "家庭篇"
-        },
-        {
-          "id": 22,
-          "name": "古装片"
-        },
-        {
-          "id": 23,
-          "name": "历史片"
-        },
-        {
-          "id": 24,
-          "name": "悬疑片"
-        },
-        {
-          "id": 25,
-          "name": "犯罪片"
-        },
-        {
-          "id": 26,
-          "name": "灾难片"
-        },
-        {
-          "id": 27,
-          "name": "纪录片"
-        },
-        {
-          "id": 28,
-          "name": "短片"
-        },
-        {
-          "id": 29,
-          "name": "动画片"
-        },
-        {
-          "id": 30,
-          "name": "台湾剧"
-        },
-        {
-          "id": 31,
-          "name": "日本剧"
-        },
-        {
-          "id": 32,
-          "name": "海外剧"
-        },
-        {
-          "id": 33,
-          "name": "泰国剧"
-        },
-        {
-          "id": 34,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 35,
-          "name": "港台综艺"
-        },
-        {
-          "id": 36,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 37,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 38,
-          "name": "国产动漫"
-        },
-        {
-          "id": 39,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 40,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 41,
-          "name": "足球"
-        },
-        {
-          "id": 42,
-          "name": "篮球"
-        },
-        {
-          "id": 43,
-          "name": "未分类"
-        },
-        {
-          "id": 45,
-          "name": "西部片"
-        },
-        {
-          "id": 47,
-          "name": "现代都市"
-        },
-        {
-          "id": 48,
-          "name": "脑洞悬疑"
-        },
-        {
-          "id": 49,
-          "name": "年代穿越"
-        },
-        {
-          "id": 50,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 51,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 52,
-          "name": "女频恋爱"
-        },
-        {
-          "id": 53,
-          "name": "成长逆袭"
-        }
-      ],
-      "cdn_country": "UA",
-      "is_overseas": true,
-      "quality_score": 107
-    },
-    {
-      "id": "jyzy",
-      "name": "金鷹資源",
-      "api": "https://jyzyapi.com/provide/vod/",
-      "latency_ms": 218,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "c.baisiweiting.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 10:28:02",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电视剧"
-        },
-        {
-          "id": 2,
-          "name": "电影"
-        },
-        {
-          "id": 3,
-          "name": "欧美剧"
-        },
-        {
-          "id": 4,
-          "name": "香港剧"
-        },
-        {
-          "id": 5,
-          "name": "韩剧"
-        },
-        {
-          "id": 6,
-          "name": "日剧"
-        },
-        {
-          "id": 7,
-          "name": "马泰剧"
-        },
-        {
-          "id": 9,
-          "name": "动作片"
-        },
-        {
-          "id": 10,
-          "name": "爱情片"
-        },
-        {
-          "id": 11,
-          "name": "喜剧片"
-        },
-        {
-          "id": 12,
-          "name": "科幻片"
-        },
-        {
-          "id": 13,
-          "name": "恐怖片"
-        },
-        {
-          "id": 14,
-          "name": "剧情片"
-        },
-        {
-          "id": 15,
-          "name": "战争片"
-        },
-        {
-          "id": 16,
-          "name": "记录片"
-        },
-        {
-          "id": 17,
-          "name": "动漫"
-        },
-        {
-          "id": 20,
-          "name": "内地剧"
-        },
-        {
-          "id": 23,
-          "name": "动画片"
-        },
-        {
-          "id": 24,
-          "name": "中国动漫"
-        },
-        {
-          "id": 25,
-          "name": "日本动漫"
-        },
-        {
-          "id": 26,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 27,
-          "name": "综艺"
-        },
-        {
-          "id": 28,
-          "name": "台湾剧"
-        },
-        {
-          "id": 29,
-          "name": "体育赛事"
-        },
-        {
-          "id": 32,
-          "name": "足球"
-        },
-        {
-          "id": 33,
-          "name": "篮球"
-        },
-        {
-          "id": 34,
-          "name": "台球"
-        },
-        {
-          "id": 35,
-          "name": "其他赛事"
-        },
-        {
-          "id": 36,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 37,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 38,
-          "name": "港台综艺"
-        },
-        {
-          "id": 39,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 40,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 41,
-          "name": "现代都市"
-        },
-        {
-          "id": 42,
-          "name": "穿越年代"
-        },
-        {
-          "id": 43,
-          "name": "言情总裁"
-        },
-        {
-          "id": 44,
-          "name": "重生民国"
-        },
-        {
-          "id": 45,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 46,
-          "name": "脑洞悬疑"
-        }
-      ],
       "cdn_country": "TW",
       "is_overseas": true,
-      "quality_score": 415
-    },
-    {
-      "id": "hnzy",
-      "name": "紅牛資源",
-      "api": "https://www.hongniuzy2.com/api.php/provide/vod/",
-      "latency_ms": 360,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "hnts.ymuuy.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:40:03",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "连续剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 5,
-          "name": "动作片"
-        },
-        {
-          "id": 6,
-          "name": "喜剧片"
-        },
-        {
-          "id": 7,
-          "name": "爱情片"
-        },
-        {
-          "id": 8,
-          "name": "科幻片"
-        },
-        {
-          "id": 9,
-          "name": "恐怖片"
-        },
-        {
-          "id": 10,
-          "name": "剧情片"
-        },
-        {
-          "id": 11,
-          "name": "战争片"
-        },
-        {
-          "id": 12,
-          "name": "国产剧"
-        },
-        {
-          "id": 13,
-          "name": "港澳剧"
-        },
-        {
-          "id": 14,
-          "name": "日剧"
-        },
-        {
-          "id": 15,
-          "name": "欧美剧"
-        },
-        {
-          "id": 16,
-          "name": "台湾剧"
-        },
-        {
-          "id": 17,
-          "name": "泰剧"
-        },
-        {
-          "id": 18,
-          "name": "韩剧"
-        },
-        {
-          "id": 19,
-          "name": "纪录片"
-        },
-        {
-          "id": 20,
-          "name": "动漫电影"
-        },
-        {
-          "id": 29,
-          "name": "体育赛事"
-        },
-        {
-          "id": 32,
-          "name": "足球"
-        },
-        {
-          "id": 33,
-          "name": "篮球"
-        },
-        {
-          "id": 34,
-          "name": "台球"
-        },
-        {
-          "id": 35,
-          "name": "其他赛事"
-        },
-        {
-          "id": 36,
-          "name": "中国动漫"
-        },
-        {
-          "id": 37,
-          "name": "日本动漫"
-        },
-        {
-          "id": 38,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 39,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 40,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 41,
-          "name": "港台综艺"
-        },
-        {
-          "id": 42,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 43,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 44,
-          "name": "现代都市"
-        },
-        {
-          "id": 45,
-          "name": "穿越年代"
-        },
-        {
-          "id": 46,
-          "name": "言情总裁"
-        },
-        {
-          "id": 47,
-          "name": "重生民国"
-        },
-        {
-          "id": 48,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 49,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": 411
-    },
-    {
-      "id": "xlzy",
-      "name": "新浪資源",
-      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod/",
-      "latency_ms": 1656,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": true,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "g.xlzyd.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:37:03",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "电视剧"
-        },
-        {
-          "id": 3,
-          "name": "动漫"
-        },
-        {
-          "id": 4,
-          "name": "综艺"
-        },
-        {
-          "id": 5,
-          "name": "纪录片"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "爱情片"
-        },
-        {
-          "id": 8,
-          "name": "科幻片"
-        },
-        {
-          "id": 9,
-          "name": "战争片"
-        },
-        {
-          "id": 10,
-          "name": "剧情片"
-        },
-        {
-          "id": 11,
-          "name": "恐怖片"
-        },
-        {
-          "id": 12,
-          "name": "喜剧片"
-        },
-        {
-          "id": 13,
-          "name": "大陆剧"
-        },
-        {
-          "id": 14,
-          "name": "港澳剧"
-        },
-        {
-          "id": 15,
-          "name": "台湾剧"
-        },
-        {
-          "id": 16,
-          "name": "欧美剧"
-        },
-        {
-          "id": 17,
-          "name": "动画片"
-        },
-        {
-          "id": 18,
-          "name": "韩剧"
-        },
-        {
-          "id": 20,
-          "name": "日剧"
-        },
-        {
-          "id": 21,
-          "name": "泰剧"
-        },
-        {
-          "id": 23,
-          "name": "体育"
-        },
-        {
-          "id": 26,
-          "name": "足球"
-        },
-        {
-          "id": 27,
-          "name": "篮球"
-        },
-        {
-          "id": 28,
-          "name": "台球"
-        },
-        {
-          "id": 29,
-          "name": "其他赛事"
-        },
-        {
-          "id": 38,
-          "name": "中国动漫"
-        },
-        {
-          "id": 39,
-          "name": "日本动漫"
-        },
-        {
-          "id": 40,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 41,
-          "name": "灾难片"
-        },
-        {
-          "id": 42,
-          "name": "悬疑片"
-        },
-        {
-          "id": 43,
-          "name": "犯罪片"
-        },
-        {
-          "id": 44,
-          "name": "奇幻片"
-        },
-        {
-          "id": 45,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 46,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 47,
-          "name": "港台综艺"
-        },
-        {
-          "id": 48,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 49,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 50,
-          "name": "现代都市"
-        },
-        {
-          "id": 51,
-          "name": "穿越年代"
-        },
-        {
-          "id": 52,
-          "name": "言情总裁"
-        },
-        {
-          "id": 53,
-          "name": "重生民国"
-        },
-        {
-          "id": 54,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 55,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": 379
-    },
-    {
-      "id": "yhzy",
-      "name": "櫻花資源",
-      "api": "https://m3u8.apiyhzy.com/api.php/provide/vod/",
-      "latency_ms": 686,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 1,
-      "ad_clean": false,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "v12.adfg8.vip",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 12:00:23",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "连续剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "喜剧片"
-        },
-        {
-          "id": 8,
-          "name": "爱情片"
-        },
-        {
-          "id": 9,
-          "name": "科幻片"
-        },
-        {
-          "id": 10,
-          "name": "恐怖片"
-        },
-        {
-          "id": 11,
-          "name": "剧情片"
-        },
-        {
-          "id": 12,
-          "name": "战争片"
-        },
-        {
-          "id": 13,
-          "name": "国产剧"
-        },
-        {
-          "id": 14,
-          "name": "香港剧"
-        },
-        {
-          "id": 15,
-          "name": "台湾剧"
-        },
-        {
-          "id": 16,
-          "name": "韩国剧"
-        },
-        {
-          "id": 20,
-          "name": "犯罪片"
-        },
-        {
-          "id": 21,
-          "name": "纪录片"
-        },
-        {
-          "id": 22,
-          "name": "动画电影"
-        },
-        {
-          "id": 23,
-          "name": "日本剧"
-        },
-        {
-          "id": 24,
-          "name": "欧美剧"
-        },
-        {
-          "id": 25,
-          "name": "海外剧"
-        },
-        {
-          "id": 26,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 27,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 28,
-          "name": "港台综艺"
-        },
-        {
-          "id": 29,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 30,
-          "name": "国产动漫"
-        },
-        {
-          "id": 31,
-          "name": "日本动漫"
-        },
-        {
-          "id": 32,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 33,
-          "name": "海外动漫"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": 43
-    },
-    {
-      "id": "mdzy",
-      "name": "魔都資源",
-      "api": "https://www.mdzyapi.com/api.php/provide/vod/",
-      "latency_ms": 953,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 3,
-      "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 2995,
-      "has_ads": false,
-      "cdn_host": "bf.modujx17.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 12:08:41",
-      "categories": [
-        {
-          "id": 1,
-          "name": "国产动漫"
-        },
-        {
-          "id": 2,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 3,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 4,
-          "name": "港台动漫"
-        },
-        {
-          "id": 5,
-          "name": "动漫电影"
-        },
-        {
-          "id": 7,
-          "name": "电影"
-        },
-        {
-          "id": 8,
-          "name": "连续剧"
-        },
-        {
-          "id": 9,
-          "name": "综艺"
-        },
-        {
-          "id": 10,
-          "name": "动作片"
-        },
-        {
-          "id": 11,
-          "name": "喜剧片"
-        },
-        {
-          "id": 12,
-          "name": "爱情片"
-        },
-        {
-          "id": 13,
-          "name": "科幻片"
-        },
-        {
-          "id": 14,
-          "name": "恐怖片"
-        },
-        {
-          "id": 15,
-          "name": "剧情片"
-        },
-        {
-          "id": 16,
-          "name": "战争片"
-        },
-        {
-          "id": 17,
-          "name": "惊悚片"
-        },
-        {
-          "id": 18,
-          "name": "家庭片"
-        },
-        {
-          "id": 19,
-          "name": "古装片"
-        },
-        {
-          "id": 20,
-          "name": "历史片"
-        },
-        {
-          "id": 21,
-          "name": "悬疑片"
-        },
-        {
-          "id": 22,
-          "name": "犯罪片"
-        },
-        {
-          "id": 23,
-          "name": "灾难片"
-        },
-        {
-          "id": 24,
-          "name": "记录片"
-        },
-        {
-          "id": 25,
-          "name": "短片"
-        },
-        {
-          "id": 26,
-          "name": "国产剧"
-        },
-        {
-          "id": 27,
-          "name": "香港剧"
-        },
-        {
-          "id": 28,
-          "name": "韩国剧"
-        },
-        {
-          "id": 29,
-          "name": "欧美剧"
-        },
-        {
-          "id": 30,
-          "name": "台湾剧"
-        },
-        {
-          "id": 31,
-          "name": "日本剧"
-        },
-        {
-          "id": 32,
-          "name": "海外剧"
-        },
-        {
-          "id": 33,
-          "name": "泰国剧"
-        },
-        {
-          "id": 34,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 35,
-          "name": "港台综艺"
-        },
-        {
-          "id": 36,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 37,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 40,
-          "name": "体育"
-        },
-        {
-          "id": 41,
-          "name": "足球"
-        }
-      ],
-      "cdn_country": "US",
-      "is_overseas": true,
-      "quality_score": -14
-    },
-    {
-      "id": "niuniu",
-      "name": "牛牛資源",
-      "api": "https://api.niuniuzy.me/api.php/provide/vod/",
-      "latency_ms": 875,
-      "m3u8_ok": true,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 10,
-      "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "snv13.tscjzy.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:43:37",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "电视剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "喜剧片"
-        },
-        {
-          "id": 8,
-          "name": "爱情片"
-        },
-        {
-          "id": 9,
-          "name": "科幻片"
-        },
-        {
-          "id": 10,
-          "name": "恐怖片"
-        },
-        {
-          "id": 11,
-          "name": "剧情片"
-        },
-        {
-          "id": 12,
-          "name": "战争片"
-        },
-        {
-          "id": 13,
-          "name": "国产剧"
-        },
-        {
-          "id": 14,
-          "name": "欧美剧"
-        },
-        {
-          "id": 15,
-          "name": "韩剧"
-        },
-        {
-          "id": 16,
-          "name": "日剧"
-        },
-        {
-          "id": 17,
-          "name": "港剧"
-        },
-        {
-          "id": 18,
-          "name": "台剧"
-        },
-        {
-          "id": 19,
-          "name": "泰剧"
-        },
-        {
-          "id": 20,
-          "name": "纪录片"
-        },
-        {
-          "id": 23,
-          "name": "海外剧"
-        },
-        {
-          "id": 25,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 26,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 27,
-          "name": "港台综艺"
-        },
-        {
-          "id": 28,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 29,
-          "name": "国产动漫"
-        },
-        {
-          "id": 30,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 31,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 39,
-          "name": "动画片"
-        },
-        {
-          "id": 44,
-          "name": "港台动漫"
-        },
-        {
-          "id": 45,
-          "name": "海外动漫"
-        },
-        {
-          "id": 47,
-          "name": "演唱会"
-        },
-        {
-          "id": 48,
-          "name": "体育赛事"
-        },
-        {
-          "id": 49,
-          "name": "篮球"
-        },
-        {
-          "id": 50,
-          "name": "足球"
-        },
-        {
-          "id": 52,
-          "name": "斯诺克"
-        },
-        {
-          "id": 60,
-          "name": "两性课堂"
-        },
-        {
-          "id": 62,
-          "name": "4K电影"
-        },
-        {
-          "id": 63,
-          "name": "有声动漫"
-        },
-        {
-          "id": 64,
-          "name": "女频恋爱"
-        },
-        {
-          "id": 65,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 66,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 67,
-          "name": "年代穿越"
-        },
-        {
-          "id": 68,
-          "name": "脑洞悬疑"
-        },
-        {
-          "id": 69,
-          "name": "现代都市"
-        },
-        {
-          "id": 70,
-          "name": "邵氏电影"
-        },
-        {
-          "id": 71,
-          "name": "Netflix电影"
-        },
-        {
-          "id": 72,
-          "name": "Netflix自制剧"
-        },
-        {
-          "id": 74,
-          "name": "科普学习"
-        },
-        {
-          "id": 75,
-          "name": "漫剧"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": -41
-    },
-    {
-      "id": "wjzy",
-      "name": "無盡資源",
-      "api": "https://api.wujinapi.me/api.php/provide/vod/",
-      "latency_ms": 328,
-      "m3u8_ok": false,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": false,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "v6.ppqrrs.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:44:30",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "连续剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "喜剧片"
-        },
-        {
-          "id": 8,
-          "name": "爱情片"
-        },
-        {
-          "id": 9,
-          "name": "科幻片"
-        },
-        {
-          "id": 10,
-          "name": "恐怖片"
-        },
-        {
-          "id": 11,
-          "name": "剧情片"
-        },
-        {
-          "id": 12,
-          "name": "战争片"
-        },
-        {
-          "id": 13,
-          "name": "国产剧"
-        },
-        {
-          "id": 14,
-          "name": "香港剧"
-        },
-        {
-          "id": 15,
-          "name": "台湾剧"
-        },
-        {
-          "id": 16,
-          "name": "美国剧"
-        },
-        {
-          "id": 21,
-          "name": "纪录片"
-        },
-        {
-          "id": 22,
-          "name": "韩国剧"
-        },
-        {
-          "id": 23,
-          "name": "日本剧"
-        },
-        {
-          "id": 24,
-          "name": "海外剧"
-        },
-        {
-          "id": 25,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 26,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 27,
-          "name": "港台综艺"
-        },
-        {
-          "id": 28,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 29,
-          "name": "国产动漫"
-        },
-        {
-          "id": 30,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 31,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 32,
-          "name": "悬疑片"
-        },
-        {
-          "id": 33,
-          "name": "动画片"
-        },
-        {
-          "id": 34,
-          "name": "犯罪片"
-        },
-        {
-          "id": 35,
-          "name": "奇幻片"
-        },
-        {
-          "id": 36,
-          "name": "邵氏电影"
-        },
-        {
-          "id": 37,
-          "name": "泰剧"
-        },
-        {
-          "id": 38,
-          "name": "体育赛事"
-        },
-        {
-          "id": 39,
-          "name": "篮球"
-        },
-        {
-          "id": 42,
-          "name": "港台动漫"
-        },
-        {
-          "id": 43,
-          "name": "海外动漫"
-        },
-        {
-          "id": 44,
-          "name": "演唱会"
-        },
-        {
-          "id": 45,
-          "name": "足球"
-        },
-        {
-          "id": 51,
-          "name": "两性课堂"
-        },
-        {
-          "id": 53,
-          "name": "有声动漫"
-        },
-        {
-          "id": 54,
-          "name": "女频恋爱"
-        },
-        {
-          "id": 55,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 56,
-          "name": "脑洞悬疑"
-        },
-        {
-          "id": 57,
-          "name": "年代穿越"
-        },
-        {
-          "id": 58,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 59,
-          "name": "现代都市"
-        },
-        {
-          "id": 60,
-          "name": "Netflix电影"
-        },
-        {
-          "id": 61,
-          "name": "Netflix自制剧"
-        },
-        {
-          "id": 63,
-          "name": "漫剧"
-        },
-        {
-          "id": 64,
-          "name": "儿童儿歌"
-        }
-      ],
-      "cdn_country": "VG",
-      "is_overseas": true,
-      "quality_score": 272
-    },
-    {
-      "id": "hyzy",
-      "name": "虎牙資源",
-      "api": "https://www.huyaapi.com/api.php/provide/vod/",
-      "latency_ms": 438,
-      "m3u8_ok": false,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": false,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "1080p.huyall.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 11:21:02",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电视剧"
-        },
-        {
-          "id": 2,
-          "name": "电影"
-        },
-        {
-          "id": 3,
-          "name": "欧美剧"
-        },
-        {
-          "id": 4,
-          "name": "香港剧"
-        },
-        {
-          "id": 5,
-          "name": "韩剧"
-        },
-        {
-          "id": 6,
-          "name": "日剧"
-        },
-        {
-          "id": 7,
-          "name": "马泰剧"
-        },
-        {
-          "id": 9,
-          "name": "动作片"
-        },
-        {
-          "id": 10,
-          "name": "爱情片"
-        },
-        {
-          "id": 11,
-          "name": "喜剧片"
-        },
-        {
-          "id": 12,
-          "name": "科幻片"
-        },
-        {
-          "id": 13,
-          "name": "恐怖片"
-        },
-        {
-          "id": 14,
-          "name": "剧情片"
-        },
-        {
-          "id": 15,
-          "name": "战争片"
-        },
-        {
-          "id": 16,
-          "name": "记录片"
-        },
-        {
-          "id": 17,
-          "name": "动漫"
-        },
-        {
-          "id": 20,
-          "name": "内地剧"
-        },
-        {
-          "id": 23,
-          "name": "动画片"
-        },
-        {
-          "id": 24,
-          "name": "中国动漫"
-        },
-        {
-          "id": 25,
-          "name": "日本动漫"
-        },
-        {
-          "id": 26,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 27,
-          "name": "综艺"
-        },
-        {
-          "id": 28,
-          "name": "台湾剧"
-        },
-        {
-          "id": 29,
-          "name": "体育赛事"
-        },
-        {
-          "id": 32,
-          "name": "足球"
-        },
-        {
-          "id": 33,
-          "name": "篮球"
-        },
-        {
-          "id": 34,
-          "name": "台球"
-        },
-        {
-          "id": 35,
-          "name": "其他赛事"
-        },
-        {
-          "id": 38,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 39,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 40,
-          "name": "港台综艺"
-        },
-        {
-          "id": 41,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 42,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 43,
-          "name": "现代都市"
-        },
-        {
-          "id": 44,
-          "name": "穿越年代"
-        },
-        {
-          "id": 45,
-          "name": "言情总裁"
-        },
-        {
-          "id": 46,
-          "name": "重生民国"
-        },
-        {
-          "id": 47,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 48,
-          "name": "脑洞悬疑"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": 270
-    },
-    {
-      "id": "bdzy",
-      "name": "百度資源",
-      "api": "https://api.apibdzy.com/api.php/provide/vod/",
-      "latency_ms": 485,
-      "m3u8_ok": false,
-      "ts_ok": false,
-      "ts_kbps": 0,
-      "ts_ttfb_ms": 0,
-      "measured_mbps": 0.0,
-      "ad_splices": 0,
-      "ad_clean": false,
-      "quality_tier": 0,
-      "quality_label": "HD",
-      "bitrate_kbps": 0,
-      "has_ads": false,
-      "cdn_host": "b3.bdzybf22.com",
-      "sample_count": 20,
-      "latest_time": "2026-12-25 03:41:17",
-      "categories": [
-        {
-          "id": 1,
-          "name": "电影"
-        },
-        {
-          "id": 2,
-          "name": "电视剧"
-        },
-        {
-          "id": 3,
-          "name": "综艺"
-        },
-        {
-          "id": 4,
-          "name": "动漫"
-        },
-        {
-          "id": 6,
-          "name": "动作片"
-        },
-        {
-          "id": 7,
-          "name": "喜剧片"
-        },
-        {
-          "id": 8,
-          "name": "爱情片"
-        },
-        {
-          "id": 9,
-          "name": "科幻片"
-        },
-        {
-          "id": 10,
-          "name": "恐怖片"
-        },
-        {
-          "id": 11,
-          "name": "剧情片"
-        },
-        {
-          "id": 12,
-          "name": "战争片"
-        },
-        {
-          "id": 13,
-          "name": "大陆剧"
-        },
-        {
-          "id": 14,
-          "name": "欧美剧"
-        },
-        {
-          "id": 15,
-          "name": "韩剧"
-        },
-        {
-          "id": 16,
-          "name": "日剧"
-        },
-        {
-          "id": 17,
-          "name": "港澳剧"
-        },
-        {
-          "id": 18,
-          "name": "台湾剧"
-        },
-        {
-          "id": 19,
-          "name": "泰剧"
-        },
-        {
-          "id": 20,
-          "name": "纪录片"
-        },
-        {
-          "id": 23,
-          "name": "其他剧"
-        },
-        {
-          "id": 25,
-          "name": "大陆综艺"
-        },
-        {
-          "id": 26,
-          "name": "日韩综艺"
-        },
-        {
-          "id": 27,
-          "name": "港台综艺"
-        },
-        {
-          "id": 28,
-          "name": "欧美综艺"
-        },
-        {
-          "id": 29,
-          "name": "国产动漫"
-        },
-        {
-          "id": 30,
-          "name": "日韩动漫"
-        },
-        {
-          "id": 31,
-          "name": "欧美动漫"
-        },
-        {
-          "id": 39,
-          "name": "动画电影"
-        },
-        {
-          "id": 44,
-          "name": "港台动漫"
-        },
-        {
-          "id": 45,
-          "name": "海外动漫"
-        },
-        {
-          "id": 47,
-          "name": "演唱会"
-        },
-        {
-          "id": 48,
-          "name": "体育赛事"
-        },
-        {
-          "id": 49,
-          "name": "篮球"
-        },
-        {
-          "id": 50,
-          "name": "足球"
-        },
-        {
-          "id": 52,
-          "name": "斯诺克"
-        },
-        {
-          "id": 60,
-          "name": "两性课堂"
-        },
-        {
-          "id": 62,
-          "name": "4K电影"
-        },
-        {
-          "id": 63,
-          "name": "有声动漫"
-        },
-        {
-          "id": 64,
-          "name": "女频恋爱"
-        },
-        {
-          "id": 65,
-          "name": "反转爽剧"
-        },
-        {
-          "id": 66,
-          "name": "古装仙侠"
-        },
-        {
-          "id": 67,
-          "name": "年代穿越"
-        },
-        {
-          "id": 68,
-          "name": "脑洞悬疑"
-        },
-        {
-          "id": 69,
-          "name": "现代都市"
-        },
-        {
-          "id": 70,
-          "name": "邵氏电影"
-        }
-      ],
-      "cdn_country": "TW",
-      "is_overseas": true,
-      "quality_score": 268
+      "quality_score": 240
     },
     {
       "id": "uku",
       "name": "U酷資源",
       "api": "https://api.ukuapi88.com/api.php/provide/vod/",
-      "latency_ms": 828,
+      "latency_ms": 578,
       "m3u8_ok": true,
       "ts_ok": true,
-      "ts_kbps": 3675,
-      "ts_ttfb_ms": 468,
-      "measured_mbps": 1.47,
+      "ts_kbps": 550,
+      "ts_ttfb_ms": 812,
+      "measured_mbps": 0.28,
       "ad_splices": 0,
       "ad_clean": false,
-      "quality_tier": 1080,
-      "quality_label": "1080P",
+      "quality_tier": 720,
+      "quality_label": "720P",
       "bitrate_kbps": 2000,
       "has_ads": true,
-      "cdn_host": "ukzyvod3.ukubf5.com",
+      "cdn_host": "ukzy.ukubf3.com",
       "sample_count": 20,
-      "latest_time": "2026-12-25 11:21:27",
+      "latest_time": "2026-12-25 13:42:14",
       "categories": [
         {
           "id": 1,
@@ -4058,7 +3861,7 @@
       ],
       "cdn_country": "US",
       "is_overseas": true,
-      "quality_score": -370
+      "quality_score": -670
     }
   ]
 }

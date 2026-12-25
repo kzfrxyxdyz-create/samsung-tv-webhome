@@ -127,6 +127,7 @@
         playerToolbarMode: false,
         scrubHudTimer: null,
         failoverTimer: null,
+        preflightAbortCtrl: null,
         outroCountdownTimer: null,
         outroCountdownSec: 0,
         outroDismissedForEp: -1,
@@ -1540,10 +1541,18 @@
         Nav.setFocus($('player-retry-btn'), false);
     }
 
-    function handleAutoPlaybackRecovery(epIdx) {
+    function cancelPlaybackPreflight() {
+        if (appState.preflightAbortCtrl) {
+            try { appState.preflightAbortCtrl.abort(); } catch (e) {}
+            appState.preflightAbortCtrl = null;
+        }
+    }
+
+    function handleAutoPlaybackRecovery(epIdx, preflightFastFail) {
         var detail = appState.detailItem;
         if (!detail || $('player-view').style.display === 'none') return;
 
+        cancelPlaybackPreflight();
         clearTimeout(appState.failoverTimer);
         var fs = appState.failoverState;
         var st = Player.getState();
@@ -1556,7 +1565,8 @@
         $('player-spinner').style.display = 'flex';
 
         // Step A: Silent 1-time quick retry on current line to survive momentary hiccups
-        if (fs.sameSourceRetries < 1) {
+        // (Skipped when 1.5s preflight already proved this episode URL is 404/dead!)
+        if (!preflightFastFail && fs.sameSourceRetries < 1) {
             fs.sameSourceRetries++;
             $('player-spinner-text').textContent = '網路稍微波動，正在自動重新連線…';
             appState.failoverTimer = setTimeout(function () {
@@ -1588,7 +1598,7 @@
                 if ($('player-view').style.display === 'none') return;
                 renderDetailUI(nextAlt, false);
                 startPlayback(keepEp, keepSec, true);
-            }, 500);
+            }, preflightFastFail ? 60 : 500);
         }
 
         var nextAlt = pickNextUntriedAlternate(curKey);
@@ -1742,6 +1752,7 @@
             resetFailoverSession();
             appState.prevFocusBeforePlayer = Nav.getCurrent();
         }
+        cancelPlaybackPreflight();
         clearTimeout(appState.failoverTimer);
         clearOutroCountdown(false);
         appState.outroDismissedForEp = -1;
@@ -1785,13 +1796,38 @@
 
         var playbackSessionToken = appState.playbackStartAt;
         var srcObj = getSourceById(detail.source_id);
-        var streamPrepPromise = (M3u8Cleaner && typeof M3u8Cleaner.preparePlayableStream === 'function')
-            ? M3u8Cleaner.preparePlayableStream(ep.url, Api.fetchRawText, { source: srcObj, skipIfSourceClean: true })
-            : Promise.resolve({ playUrl: ep.url, usedLocalFile: false, removedSec: 0, originalUrl: ep.url });
+        var pfCtrl = Api.createAbortController();
+        appState.preflightAbortCtrl = pfCtrl;
 
-        streamPrepPromise.then(function (prep) {
-            if ($('player-view').style.display === 'none' || appState.playbackStartAt !== playbackSessionToken) return;
-            launchAvPlayWithPrep(prep);
+        var preflightPromise = (typeof Api.preflightM3u8 === 'function')
+            ? Api.preflightM3u8(ep.url, 1500, pfCtrl.signal)
+            : Promise.resolve({ ok: true });
+
+        preflightPromise.then(function (pfRes) {
+            if (appState.preflightAbortCtrl === pfCtrl) {
+                appState.preflightAbortCtrl = null;
+            }
+            if ((pfRes && pfRes.aborted) || $('player-view').style.display === 'none' || appState.playbackStartAt !== playbackSessionToken) {
+                return;
+            }
+            if (pfRes && !pfRes.ok) {
+                var curKey = detail.source_id + ':' + detail.vod_id;
+                var hasAnotherCandidate = !!pickNextUntriedAlternate(curKey) ||
+                    (!appState.failoverState.searchAttempted && appState.failoverState.totalSwitches < 5);
+                if (pfRes.definiteDead || (hasAnotherCandidate && (pfRes.timedOut || (pfRes.networkError && Player.hasAVPlay())))) {
+                    handleAutoPlaybackRecovery(epIdx, true);
+                    return;
+                }
+            }
+
+            var streamPrepPromise = (M3u8Cleaner && typeof M3u8Cleaner.preparePlayableStream === 'function')
+                ? M3u8Cleaner.preparePlayableStream(ep.url, Api.fetchRawText, { source: srcObj, skipIfSourceClean: true })
+                : Promise.resolve({ playUrl: ep.url, usedLocalFile: false, removedSec: 0, originalUrl: ep.url });
+
+            streamPrepPromise.then(function (prep) {
+                if ($('player-view').style.display === 'none' || appState.playbackStartAt !== playbackSessionToken) return;
+                launchAvPlayWithPrep(prep);
+            });
         });
 
         function launchAvPlayWithPrep(prep) {
@@ -1952,8 +1988,10 @@
     function closePlayer() {
         // Save the EXACT latest playback second BEFORE stopping AVPlay!
         persistCurrentPlaybackProgress();
+        cancelPlaybackPreflight();
         clearTimeout(appState.osdTimer);
         clearTimeout(appState.scrubHudTimer);
+        cancelPlaybackPreflight();
         clearTimeout(appState.failoverTimer);
         clearOutroCountdown(false);
         setToolbarMode(false);

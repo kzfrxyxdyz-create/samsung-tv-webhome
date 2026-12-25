@@ -140,6 +140,11 @@ async function main() {
                     return !!(img && img.src && !img.src.includes('doubanio.com') && img.complete && img.naturalWidth > 0);
                 })(),
                 rowTitles: Array.from(document.querySelectorAll('#home-rows .row-title')).map(e => e.textContent.trim()),
+                movieRowCount: (() => {
+                    const secs = Array.from(document.querySelectorAll('#home-rows .poster-row-section'));
+                    const mv = secs.find(s => (s.querySelector('.row-title')?.textContent || '').includes('熱門電影'));
+                    return mv ? mv.querySelectorAll('.poster-card').length : 0;
+                })(),
                 cardCount: document.querySelectorAll('#home-rows .poster-card').length,
                 loadedPosters: Array.from(document.querySelectorAll('#home-rows .poster-img')).filter(i => i.complete && i.naturalWidth > 0).length,
                 doubanImgs: Array.from(document.querySelectorAll('img')).filter(i => (i.src || '').includes('doubanio.com')).length,
@@ -150,7 +155,8 @@ async function main() {
 
         assert.ok(homeState, 'Home view failed to load >=30 cards & real CDN posters on TV');
         assert.strictEqual(homeState.doubanImgs, 0, 'Found doubanio.com image on TV DOM!');
-        console.log(`  [PASS 1] 首頁實機渲染成功: ${homeState.badge} | 輪播「${homeState.heroTitle}」(主圖載入=${homeState.heroImgOk}) | 海報卡=${homeState.cardCount} 張 (已解碼海報=${homeState.loadedPosters} 張, 豆瓣死圖=0)`);
+        assert.ok(homeState.movieRowCount >= 10, `Expected >=10 cards in 熱門電影 row on TV, got ${homeState.movieRowCount}`);
+        console.log(`  [PASS 1] 首頁實機渲染成功: ${homeState.badge} | 輪播「${homeState.heroTitle}」| 熱門電影=${homeState.movieRowCount} 部 | 總海報卡=${homeState.cardCount} 張 (豆瓣死圖=0)`);
         console.log(`           首頁樣本片名(全繁體): ${homeState.sampleCards.join(' / ')}`);
         const shot1 = await cdp.screenshot('tv_e2e_1_home.png');
         if (shot1) console.log(`           實機截圖: ${shot1}`);
@@ -294,8 +300,13 @@ async function main() {
         const shot4 = await cdp.screenshot('tv_e2e_4_detail.png');
         if (shot4) console.log(`           實機截圖: ${shot4}`);
 
-        // Click Play on Episode 1 to start REAL Samsung hardware AVPlay!
+        // Click Play on Episode 1 (and inject a leading 404 dead-link source to benchmark real 1.5s preflight auto-failover speed!)
+        const playT0 = Date.now();
         await cdp.evalJson(`(() => {
+            // Force a guaranteed 404 dead link as the currently selected source before clicking Episode 1 so we measure real dead-link failover speed on TV!
+            const btns = Array.from(document.querySelectorAll('#detail-sources .pill-btn'));
+            const hhBtn = btns.find(b => b.textContent.includes('豪華資源'));
+            if (hhBtn) hhBtn.click();
             document.querySelector('#detail-episodes .ep-btn').click();
             return true;
         })()`);
@@ -326,10 +337,11 @@ async function main() {
             return (st && st.mode === 'avplay' && st.avState === 'PLAYING' && st.currentMs > 1500) ? st : null;
         }, 38000, 500);
 
+        const failoverElapsedMs = Date.now() - playT0;
         assert.ok(playingState, 'Hardware AVPlay did not reach PLAYING state with advancing playhead on TV!');
         assert.strictEqual(playingState.mode, 'avplay', 'MUST use hardware AVPlay (never HTML5 <video> soft-decode)!');
         assert.strictEqual(playingState.errVisible, false, 'Player error box must be hidden!');
-        console.log(`  [PASS 5B] 三星硬體 AVPlay 實機起播成功: state=${playingState.avState} | mode=${playingState.mode} | 線路=${playingState.subtitle} | 畫質標籤=${playingState.qualityBadge} | 進度=${playingState.currentMs}ms / ${playingState.durationMs}ms`);
+        console.log(`  [PASS 5B] 三星硬體 AVPlay 1.5秒死鏈預檢＋秒速換線起播成功 (總耗時 ${(failoverElapsedMs / 1000).toFixed(2)} 秒!): state=${playingState.avState} | 線路=${playingState.subtitle} | 進度=${playingState.currentMs}ms`);
 
         // Test Virtual D-Pad Fast-Forward Scrubbing (3 rapid ArrowRight taps -> +35s)
         await cdp.evalJson(`(async () => {

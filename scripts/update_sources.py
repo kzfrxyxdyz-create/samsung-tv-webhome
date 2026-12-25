@@ -575,16 +575,70 @@ def normalize_vod_item(item: dict[str, Any], source: dict[str, Any]) -> dict[str
     }
 
 
-def match_category_ids(categories: list[dict[str, Any]], keywords: tuple[str, ...]) -> list[Any]:
-    exact: list[Any] = []
-    partial: list[Any] = []
-    for c in categories:
-        cname = c.get("name", "")
-        if any(cname == kw for kw in keywords):
-            exact.append(c["id"])
-        elif any(kw in cname for kw in keywords):
-            partial.append(c["id"])
-    return exact + partial
+VIRTUAL_PARENT_NAMES = {
+    "电影", "電影",
+    "电视剧", "電視劇", "连续剧", "連續劇",
+    "动漫", "動漫",
+    "综艺", "綜藝", "综艺片", "綜藝片",
+}
+
+
+def match_category_ids(
+    categories: list[dict[str, Any]],
+    leaf_keywords: tuple[str, ...],
+    fallback_parents: tuple[str, ...] = (),
+) -> list[Any]:
+    """
+    Resolve category IDs strictly in leaf_keywords priority order,
+    NEVER letting MacCMS virtual parent folders (电影/电视剧/动漫/综艺) preempt real leaf categories!
+    """
+    out: list[Any] = []
+    seen_ids: set[Any] = set()
+
+    # 1. Exact leaf category matches in keyword priority order
+    for kw in leaf_keywords:
+        for c in categories:
+            cname = c.get("name", "")
+            cid = c.get("id")
+            if cname in VIRTUAL_PARENT_NAMES or cid in seen_ids:
+                continue
+            if cname == kw:
+                seen_ids.add(cid)
+                out.append(cid)
+
+    # 2. Substring leaf category matches in keyword priority order
+    for kw in leaf_keywords:
+        for c in categories:
+            cname = c.get("name", "")
+            cid = c.get("id")
+            if cname in VIRTUAL_PARENT_NAMES or cid in seen_ids:
+                continue
+            if kw in cname:
+                seen_ids.add(cid)
+                out.append(cid)
+
+    # 3. Virtual parent categories ONLY as last-resort fallback at the very end
+    for pkw in fallback_parents:
+        for c in categories:
+            cname = c.get("name", "")
+            cid = c.get("id")
+            if cid not in seen_ids and cname == pkw:
+                seen_ids.add(cid)
+                out.append(cid)
+
+    return out
+
+
+def interleave_buckets(buckets: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    if not buckets:
+        return []
+    out: list[dict[str, Any]] = []
+    max_len = max(len(b) for b in buckets)
+    for idx in range(max_len):
+        for b in buckets:
+            if idx < len(b):
+                out.append(b[idx])
+    return out
 
 
 def fetch_vod_section(source: dict[str, Any], type_id: Any | None = None, limit: int = 12) -> list[dict[str, Any]]:
@@ -616,15 +670,23 @@ def collect_from_sources(
     sources: list[dict[str, Any]],
     keywords: tuple[str, ...],
     limit: int = 12,
+    max_cats_per_source: int = 1,
+    fallback_parents: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = []
     seen: set[str] = set()
     for src in sources:
-        cids = match_category_ids(src.get("categories", []), keywords)
+        cids = match_category_ids(src.get("categories", []), keywords, fallback_parents=fallback_parents)
         if not cids:
             continue
-        rows = fetch_vod_section(src, type_id=cids[0], limit=limit)
-        for row in rows:
+        non_empty_buckets: list[list[dict[str, Any]]] = []
+        for cid in cids:
+            rows = fetch_vod_section(src, type_id=cid, limit=limit)
+            if rows:
+                non_empty_buckets.append(rows)
+                if len(non_empty_buckets) >= max_cats_per_source:
+                    break
+        for row in interleave_buckets(non_empty_buckets):
             if row["title"] in seen:
                 continue
             seen.add(row["title"])
@@ -656,17 +718,35 @@ def build_home_feed(healthy_sources: list[dict[str, Any]], updated_at: str, upda
         s for s in healthy_sources if not s.get("has_ads")
     ] or healthy_sources
     preferred = [s for s in clean_sources if s.get("ts_ok")] or [s for s in clean_sources if s["m3u8_ok"]] or clean_sources
-    pool = preferred[:6]
+    pool = preferred[:8]
 
-    movies = collect_from_sources(pool, ("动作片", "動作片", "科幻片", "剧情片", "劇情片", "喜剧片", "喜劇片", "电影", "電影"), 12)
+    movies = collect_from_sources(
+        pool,
+        ("动作片", "動作片", "科幻片", "剧情片", "劇情片", "喜剧片", "喜劇片", "悬疑片", "懸疑片", "爱情片", "愛情片"),
+        limit=12,
+        max_cats_per_source=4,
+        fallback_parents=("电影", "電影"),
+    )
     cn_dramas = collect_from_sources(pool, ("内地剧", "內地劇", "大陆剧", "大陸劇", "国产剧", "國產劇"), 12)
     kr_dramas = collect_from_sources(pool, ("韩剧", "韓劇", "韩国剧", "韓國劇"), 8)
     jp_dramas = collect_from_sources(pool, ("日剧", "日劇", "日本剧", "日本劇"), 8)
     tw_dramas = collect_from_sources(pool, ("台湾剧", "台灣劇", "台剧", "台劇"), 8)
-    hk_dramas = collect_from_sources(pool, ("香港剧", "香港劇", "港澳剧", "港澳劇"), 8)
+    hk_dramas = collect_from_sources(pool, ("香港剧", "香港劇", "港澳剧", "港澳劇", "港剧", "港劇"), 8)
     us_dramas = collect_from_sources(pool, ("欧美剧", "歐美劇"), 12)
-    anime = collect_from_sources(pool, ("日本动漫", "日本動漫", "动漫", "動漫", "动画片", "動畫片"), 12)
-    variety = collect_from_sources(pool, ("综艺", "綜藝", "大陆综艺", "日韩综艺", "港台综艺"), 12)
+    anime = collect_from_sources(
+        pool,
+        ("日本动漫", "日本動漫", "日韩动漫", "日韓動漫", "国产动漫", "國產動漫", "中国动漫", "中國動漫", "动画片", "動畫片", "动漫电影", "動漫電影"),
+        limit=12,
+        max_cats_per_source=3,
+        fallback_parents=("动漫", "動漫"),
+    )
+    variety = collect_from_sources(
+        pool,
+        ("大陆综艺", "大陸綜藝", "港台综艺", "港台綜藝", "日韩综艺", "日韓綜藝", "欧美综艺", "歐美綜藝"),
+        limit=12,
+        max_cats_per_source=3,
+        fallback_parents=("综艺", "綜藝", "综艺片", "綜藝片"),
+    )
 
     kr_jp = merge_pair(kr_dramas, jp_dramas, 12)
     tw_hk = merge_pair(tw_dramas, hk_dramas, 12)

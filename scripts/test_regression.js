@@ -189,7 +189,13 @@ runTest('Bug 1: dist/home.json contains 0 doubanio.com URLs & Config auto-purges
     assert.strictEqual(homeRaw.toLowerCase().indexOf('doubanio.com'), -1, 'home.json must have 0 doubanio.com URLs');
     var home = JSON.parse(homeRaw);
     assert.ok(Array.isArray(home.heroes) && home.heroes.length >= 4, 'home.json must provide hero carousel slides');
-    assert.ok(Array.isArray(home.sections) && home.sections.length >= 5, 'home.json must provide poster sections');
+    assert.ok(Array.isArray(home.sections) && home.sections.length >= 7, 'home.json must provide all 7 poster sections');
+    home.sections.forEach(function (sec) {
+        assert.ok(
+            Array.isArray(sec.items) && sec.items.length >= 10,
+            'Home section "' + sec.title + '" (' + sec.id + ') must have >= 10 items, got ' + (sec.items ? sec.items.length : 0)
+        );
+    });
 
     var env = loadConfigInVm();
     env.Config.setHomeCache({ sections: [{ items: [{ title: 'Bad', pic: 'https://img9.doubanio.com/view/photo/1.jpg' }] }] });
@@ -709,6 +715,96 @@ runTest('v3 Api & Prewarm: AbortController cancels in-flight XHR immediately, se
             var searchReqs = requestedUrls.filter(function (u) { return u.indexOf('wd=') !== -1; });
             assert.strictEqual(searchReqs.length, 2, 'Must query each source ONLY ONCE (Simplified primary) when primary hits > 0');
             assert.ok(searchReqs[0].indexOf(encodeURIComponent('庆余年')) !== -1, 'Primary query must use Simplified keyword');
+        })
+    ]);
+});
+
+// ---------------------------------------------------------------------------
+// 13. v3.1 Fast 1.5s Dead-Link Preflight Check (404/Soft-404/Master->Variant/Timeout)
+// ---------------------------------------------------------------------------
+runTest('v3.1 Preflight: 1.5s preflightM3u8 catches HTTP 404, soft-404 HTML, dead variant .m3u8, and 1.5s timeout while passing healthy #EXTM3U instantly', function () {
+    function PreflightMockXHR() {
+        this.readyState = 0;
+        this.status = 0;
+        this.responseText = '';
+        this._url = '';
+    }
+    PreflightMockXHR.prototype.open = function (method, url) {
+        this._url = url;
+    };
+    PreflightMockXHR.prototype.send = function () {
+        var self = this;
+        if (self._url.indexOf('hang.m3u8') !== -1) {
+            return; // simulates stalled mainland IP > budget
+        }
+        if (self._url.indexOf('dead404.m3u8') !== -1) {
+            self.readyState = 2;
+            self.status = 404;
+            if (self.onreadystatechange) self.onreadystatechange();
+            return;
+        }
+        if (self._url.indexOf('soft404.m3u8') !== -1) {
+            self.readyState = 4;
+            self.status = 200;
+            self.responseText = '<html><body>404 Not Found</body></html>';
+            if (self.onreadystatechange) self.onreadystatechange();
+            return;
+        }
+        if (self._url.indexOf('master_bad_variant.m3u8') !== -1) {
+            self.readyState = 4;
+            self.status = 200;
+            self.responseText = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\n/sub/dead404.m3u8\n';
+            if (self.onreadystatechange) self.onreadystatechange();
+            return;
+        }
+        // Healthy media playlist
+        self.readyState = 4;
+        self.status = 200;
+        self.responseText = '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nseg0.ts\n';
+        if (self.onreadystatechange) self.onreadystatechange();
+    };
+    PreflightMockXHR.prototype.abort = function () {};
+
+    var pfWin = { WHTVZhConv: ZhConv, WHTVM3u8Cleaner: M3u8Cleaner };
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'api.js'), 'utf8'), {
+        window: pfWin,
+        XMLHttpRequest: PreflightMockXHR,
+        Promise: Promise,
+        JSON: JSON,
+        Math: Math,
+        Date: Date,
+        Number: Number,
+        String: String,
+        Array: Array,
+        Object: Object,
+        Error: Error,
+        encodeURIComponent: encodeURIComponent,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout
+    });
+    var PfApi = pfWin.WHTVApi;
+
+    return Promise.all([
+        PfApi.preflightM3u8('https://cdn.test.com/ok.m3u8', 1500).then(function (r) {
+            assert.strictEqual(r.ok, true, 'Healthy #EXTM3U must pass preflight');
+        }),
+        PfApi.preflightM3u8('https://cdn.test.com/dead404.m3u8', 1500).then(function (r) {
+            assert.strictEqual(r.ok, false);
+            assert.strictEqual(r.definiteDead, true, 'HTTP 404 must be flagged definiteDead immediately at readyState 2');
+            assert.strictEqual(r.status, 404);
+        }),
+        PfApi.preflightM3u8('https://cdn.test.com/soft404.m3u8', 1500).then(function (r) {
+            assert.strictEqual(r.ok, false);
+            assert.strictEqual(r.definiteDead, true, 'HTTP 200 HTML page without #EXTM3U must be flagged definiteDead');
+        }),
+        PfApi.preflightM3u8('https://cdn.test.com/master_bad_variant.m3u8', 1500).then(function (r) {
+            assert.strictEqual(r.ok, false);
+            assert.strictEqual(r.definiteDead, true, 'Master playlist pointing to 404 variant must be flagged definiteDead');
+            assert.strictEqual(r.status, 404);
+        }),
+        PfApi.preflightM3u8('https://cdn.test.com/hang.m3u8', 320).then(function (r) {
+            assert.strictEqual(r.ok, false);
+            assert.strictEqual(r.timedOut, true, 'Stalled stream must time out cleanly within preflight budget');
         })
     ]);
 });
