@@ -15,6 +15,8 @@
         lastKnownMs: 0,
         durationMs: 0,
         pendingResumeMs: 0,
+        pendingIsIntroSkip: false,
+        resolutionReported: false,
         url: '',
         callbacks: {},
         watchdog: null,
@@ -57,19 +59,64 @@
         }, 18000);
     }
 
+    function detectVideoResolution() {
+        if (state.resolutionReported) return;
+        try {
+            if (state.mode === 'avplay' && hasAVPlay()) {
+                var tracks = window.webapis.avplay.getTotalTrackInfo();
+                if (Array.isArray(tracks)) {
+                    for (var i = 0; i < tracks.length; i++) {
+                        var t = tracks[i];
+                        if (t && t.type === 'VIDEO' && t.extra_info) {
+                            var info = typeof t.extra_info === 'string' ? JSON.parse(t.extra_info) : t.extra_info;
+                            var w = parseInt(info.Width || info.width || 0, 10);
+                            var h = parseInt(info.Height || info.height || 0, 10);
+                            if (w > 0 && h > 0) {
+                                state.resolutionReported = true;
+                                if (state.callbacks.onResolutionDetected) {
+                                    state.callbacks.onResolutionDetected(w, h);
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
+            } else if (state.mode === 'html5') {
+                var v = document.getElementById('html5-player');
+                if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+                    state.resolutionReported = true;
+                    if (state.callbacks.onResolutionDetected) {
+                        state.callbacks.onResolutionDetected(v.videoWidth, v.videoHeight);
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
     function applyPendingResume() {
         if (state.pendingResumeMs <= 5000) return;
         var target = state.pendingResumeMs;
+        var isIntro = state.pendingIsIntroSkip;
+        // For auto intro-skip, only apply on 20+ minute episodes so short clips/movies are safe
+        if (isIntro && state.durationMs > 0 && state.durationMs < 20 * 60 * 1000) {
+            state.pendingResumeMs = 0;
+            state.pendingIsIntroSkip = false;
+            return;
+        }
         if (state.durationMs > 0 && target >= state.durationMs - 10000) {
             state.pendingResumeMs = 0;
+            state.pendingIsIntroSkip = false;
             return;
         }
         state.pendingResumeMs = 0;
+        state.pendingIsIntroSkip = false;
         // Wait a tiny beat inside PLAYING state so Tizen HLS AVPlay honors seekTo reliably
         setTimeout(function () {
             if (!state.isPlaying) return;
             seekTo(target);
-            if (state.callbacks.onResumed) {
+            if (isIntro && state.callbacks.onIntroSkipped) {
+                state.callbacks.onIntroSkipped(Math.round(target / 1000));
+            } else if (!isIntro && state.callbacks.onResumed) {
                 state.callbacks.onResumed(target, state.durationMs);
             }
         }, 120);
@@ -116,11 +163,24 @@
         stop();
         state.url = url;
         state.callbacks = callbacks || {};
+        var autoIntroSec = (state.callbacks.introSkipSec && (!resumeSec || resumeSec <= 5))
+            ? Math.floor(state.callbacks.introSkipSec)
+            : 0;
         state.currentMs = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec * 1000) : 0;
         state.lastKnownMs = state.currentMs;
         state.durationMs = 0;
-        state.pendingResumeMs = state.currentMs;
-        state.ignoreTimeUntil = state.pendingResumeMs > 0 ? (Date.now() + 2500) : 0;
+        state.resolutionReported = false;
+        if (resumeSec && resumeSec > 5) {
+            state.pendingResumeMs = Math.floor(resumeSec * 1000);
+            state.pendingIsIntroSkip = false;
+        } else if (autoIntroSec > 5) {
+            state.pendingResumeMs = autoIntroSec * 1000;
+            state.pendingIsIntroSkip = true;
+        } else {
+            state.pendingResumeMs = 0;
+            state.pendingIsIntroSkip = false;
+        }
+        state.ignoreTimeUntil = (resumeSec && resumeSec > 5) ? (Date.now() + 2500) : 0;
 
         var avObj = document.getElementById('av-player');
         var videoEl = document.getElementById('html5-player');
@@ -141,8 +201,10 @@
                 avplay.setDisplayRect(0, 0, 1920, 1080);
                 try { avplay.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX'); } catch (e) {}
                 try {
-                    avplay.setStreamingProperty('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=3840x2160');
-                } catch (e) {}
+                    avplay.setStreamingProperty('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=3840x2160|STARTBITRATE=HIGHEST');
+                } catch (e) {
+                    try { avplay.setStreamingProperty('ADAPTIVE_INFO', 'FIXED_MAX_RESOLUTION=3840x2160'); } catch (e2) {}
+                }
                 try {
                     // Sweet spot for Samsung ARMv7 TV: fast resume after seek without risking OOM crash
                     avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 2);
@@ -164,6 +226,7 @@
                         clearWatchdog();
                         if (state.callbacks.onBufferingComplete) state.callbacks.onBufferingComplete();
                         if (state.isPlaying) {
+                            detectVideoResolution();
                             applyPendingResume();
                         }
                     },
@@ -173,6 +236,9 @@
                             var d = avplay.getDuration();
                             if (d && d > 0) state.durationMs = d;
                         } catch (e) {}
+                        if (!state.resolutionReported) {
+                            detectVideoResolution();
+                        }
                         if (state.pendingResumeMs > 5000) {
                             applyPendingResume();
                             return;
@@ -391,6 +457,8 @@
         clearWatchdog();
         clearScrub();
         state.pendingResumeMs = 0;
+        state.pendingIsIntroSkip = false;
+        state.resolutionReported = false;
         state.isPlaying = false;
         if (hasAVPlay()) {
             try { window.webapis.avplay.stop(); } catch (e) {}

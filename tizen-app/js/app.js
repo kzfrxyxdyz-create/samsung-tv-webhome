@@ -86,6 +86,9 @@
         playerToolbarMode: false,
         scrubHudTimer: null,
         failoverTimer: null,
+        outroCountdownTimer: null,
+        outroCountdownSec: 0,
+        outroDismissedForEp: -1,
         failoverState: {
             triedKeys: {},
             sameSourceRetries: 0,
@@ -1342,6 +1345,88 @@
         showFinalPlaybackError();
     }
 
+    function clearOutroCountdown(markDismissed) {
+        if (appState.outroCountdownTimer) {
+            clearInterval(appState.outroCountdownTimer);
+            appState.outroCountdownTimer = null;
+        }
+        appState.outroCountdownSec = 0;
+        var el = $('next-ep-banner');
+        if (el) el.style.display = 'none';
+        if (markDismissed) {
+            appState.outroDismissedForEp = appState.playerEpIndex;
+        }
+    }
+
+    function updateSkipModeButtonLabel() {
+        var btn = $('ctrl-skip-mode');
+        if (!btn) return;
+        var g = Config.getGlobalSkip();
+        if (!g.enabled) {
+            btn.textContent = '跳片頭尾：關';
+        } else {
+            btn.textContent = '跳片頭尾：' + g.introSec + '秒';
+        }
+    }
+
+    function cycleSkipModePreset() {
+        var g = Config.getGlobalSkip();
+        var next;
+        if (g.enabled && g.introSec === 90) next = { enabled: true, autoNext: true, introSec: 120, outroSec: 120 };
+        else if (g.enabled && g.introSec === 120) next = { enabled: true, autoNext: true, introSec: 60, outroSec: 60 };
+        else if (g.enabled) next = { enabled: false, autoNext: true, introSec: 0, outroSec: 0 };
+        else next = { enabled: true, autoNext: true, introSec: 90, outroSec: 90 };
+        Config.setGlobalSkip(next);
+        updateSkipModeButtonLabel();
+        showToast(next.enabled ? ('已設為自動跳片頭／片尾：' + next.introSec + ' 秒') : '已關閉自動跳片頭／片尾');
+    }
+
+    function startOutroCountdown(nextEpIdx) {
+        if (appState.outroCountdownTimer) return;
+        var nextEp = appState.detailEpisodes[nextEpIdx];
+        if (!nextEp) return;
+        appState.outroCountdownSec = 5;
+        var el = $('next-ep-banner');
+        var titleEl = $('next-ep-title');
+        if (titleEl) {
+            titleEl.textContent = '即將跳過片尾 · ' + appState.outroCountdownSec + ' 秒後播放「' + nextEp.name + '」';
+        }
+        if (el) el.style.display = 'block';
+
+        appState.outroCountdownTimer = setInterval(function () {
+            if ($('player-view').style.display === 'none') {
+                clearOutroCountdown(false);
+                return;
+            }
+            appState.outroCountdownSec--;
+            if (appState.outroCountdownSec <= 0) {
+                clearOutroCountdown(false);
+                startPlayback(nextEpIdx, 0);
+            } else if (titleEl) {
+                titleEl.textContent = '即將跳過片尾 · ' + appState.outroCountdownSec + ' 秒後播放「' + nextEp.name + '」';
+            }
+        }, 1000);
+    }
+
+    function formatQualityBadge(w, h) {
+        var el = $('osd-quality-badge');
+        if (!el) return;
+        var label = w + '×' + h;
+        el.className = 'osd-quality-badge';
+        if (h >= 2000 || w >= 3600) {
+            el.textContent = '4K · ' + label;
+        } else if (h >= 800 || w >= 1800) {
+            el.textContent = '1080P · ' + label;
+        } else if (h >= 600 || w >= 1200) {
+            el.textContent = '720P · ' + label;
+            el.className = 'osd-quality-badge hd720';
+        } else {
+            el.textContent = h + 'P · ' + label;
+            el.className = 'osd-quality-badge hd720';
+        }
+        el.style.display = 'inline-block';
+    }
+
     function startPlayback(epIdx, resumeSec, isAutoRecovery) {
         var ep = appState.detailEpisodes[epIdx];
         var detail = appState.detailItem;
@@ -1352,16 +1437,26 @@
             appState.prevFocusBeforePlayer = Nav.getCurrent();
         }
         clearTimeout(appState.failoverTimer);
+        clearOutroCountdown(false);
+        appState.outroDismissedForEp = -1;
         appState.playerEpIndex = epIdx;
         appState.lastSavedSec = -1;
         appState.failoverState.healthySinceMs = 0;
 
         var startPos = Math.max(0, Math.floor(resumeSec || 0));
+        var isMultiEp = appState.detailEpisodes.length > 1;
+        var skipCfg = Config.getSkipConfigForTitle(detail.title);
+        var autoIntroSec = (isMultiEp && skipCfg.enabled && startPos <= 5 && skipCfg.introSec > 5)
+            ? skipCfg.introSec
+            : 0;
 
         $('player-view').style.display = 'block';
         $('player-error').style.display = 'none';
         $('player-scrub-hud').style.display = 'none';
         $('player-spinner').style.display = 'flex';
+        var qBadge = $('osd-quality-badge');
+        if (qBadge) qBadge.style.display = 'none';
+        updateSkipModeButtonLabel();
         if (!isAutoRecovery) {
             $('player-spinner-text').textContent = startPos > 5
                 ? ('正在從 ' + Player.formatTime(startPos * 1000) + ' 續播…')
@@ -1380,6 +1475,7 @@
         persistCurrentPlaybackProgress(startPos, 0);
 
         Player.play(ep.url, startPos, {
+            introSkipSec: autoIntroSec,
             onBufferingStart: function () {
                 $('player-spinner').style.display = 'flex';
                 $('player-spinner-text').textContent = '緩衝中…';
@@ -1389,6 +1485,12 @@
             },
             onBufferingComplete: function () {
                 $('player-spinner').style.display = 'none';
+            },
+            onResolutionDetected: function (w, h) {
+                formatQualityBadge(w, h);
+            },
+            onIntroSkipped: function (sec) {
+                flashCenterHud('已自動跳過片頭', Player.formatTime(sec * 1000), 1400);
             },
             onResumed: function (targetMs, durMs) {
                 updateProgressBarUI(targetMs, durMs);
@@ -1434,9 +1536,24 @@
                 }
 
                 var sec = Math.floor(curMs / 1000);
+                var durSec = Math.floor((durMs || 0) / 1000);
                 if (sec > 3 && Math.abs(sec - appState.lastSavedSec) >= 5) {
                     appState.lastSavedSec = sec;
-                    persistCurrentPlaybackProgress(sec, Math.floor((durMs || 0) / 1000));
+                    persistCurrentPlaybackProgress(sec, durSec);
+                }
+
+                // Smart auto-skip outro -> 5s countdown into next episode (multi-episode 20+ min dramas only)
+                if (isMultiEp &&
+                    appState.playerEpIndex + 1 < appState.detailEpisodes.length &&
+                    appState.outroDismissedForEp !== appState.playerEpIndex &&
+                    durSec >= 1200) {
+                    var liveSkip = Config.getSkipConfigForTitle(detail.title);
+                    if (liveSkip.enabled && liveSkip.autoNext && liveSkip.outroSec > 0) {
+                        var remain = durSec - sec;
+                        if (remain > 0 && remain <= liveSkip.outroSec && !appState.outroCountdownTimer) {
+                            startOutroCountdown(appState.playerEpIndex + 1);
+                        }
+                    }
                 }
             },
             onEnded: function () {
@@ -1482,6 +1599,7 @@
         clearTimeout(appState.osdTimer);
         clearTimeout(appState.scrubHudTimer);
         clearTimeout(appState.failoverTimer);
+        clearOutroCountdown(false);
         setToolbarMode(false);
         Player.stop();
         $('player-view').style.display = 'none';
@@ -1624,6 +1742,28 @@
             if (appState.playerEpIndex + 1 < appState.detailEpisodes.length) startPlayback(appState.playerEpIndex + 1, 0);
             else showToast('已經是最後一集了');
         });
+        $('ctrl-skip-mode').addEventListener('click', cycleSkipModePreset);
+        $('ctrl-set-intro').addEventListener('click', function () {
+            var d = appState.detailItem;
+            if (!d) return;
+            var sec = Math.floor((Player.getState().lastKnownMs || Player.getState().currentMs || 0) / 1000);
+            Config.setShowSkipOverride(d.title, { introSec: sec });
+            showToast('已記住本劇片頭：' + Player.formatTime(sec * 1000) + '（下集自動跳過）', 2600);
+        });
+        $('ctrl-set-outro').addEventListener('click', function () {
+            var d = appState.detailItem;
+            if (!d) return;
+            var st = Player.getState();
+            var curSec = Math.floor((st.lastKnownMs || st.currentMs || 0) / 1000);
+            var durSec = Math.floor((st.durationMs || 0) / 1000);
+            if (durSec <= curSec) {
+                showToast('請等影片長度讀取完成再設定片尾');
+                return;
+            }
+            var remSec = durSec - curSec;
+            Config.setShowSkipOverride(d.title, { outroSec: remSec });
+            showToast('已記住本劇片尾：剩餘 ' + Player.formatTime(remSec * 1000) + ' 時自動下一集', 2600);
+        });
         $('ctrl-switch').addEventListener('click', switchToNextAlternateSource);
         $('ctrl-exit').addEventListener('click', closePlayer);
 
@@ -1677,6 +1817,14 @@
                 var playerVisible = $('player-view').style.display !== 'none';
                 var hasErr = $('player-error').style.display !== 'none';
                 if (!playerVisible || hasErr) return false;
+                if (appState.outroCountdownTimer) {
+                    var nextIdx = appState.playerEpIndex + 1;
+                    clearOutroCountdown(false);
+                    if (nextIdx < appState.detailEpisodes.length) {
+                        startPlayback(nextIdx, 0);
+                    }
+                    return true;
+                }
                 if (!appState.playerToolbarMode) {
                     handleDirectPlayPause();
                     return true;
@@ -1692,6 +1840,11 @@
             },
             onBack: function () {
                 if ($('player-view').style.display !== 'none') {
+                    if (appState.outroCountdownTimer) {
+                        clearOutroCountdown(true);
+                        showToast('已取消自動跳下一集');
+                        return;
+                    }
                     if (appState.playerToolbarMode && $('player-error').style.display === 'none') {
                         setToolbarMode(false);
                         return;

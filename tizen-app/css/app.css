@@ -1114,15 +1114,67 @@ button, input {
     font-variant-numeric: tabular-nums;
 }
 
+.osd-sub-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.osd-quality-badge {
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.22);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #7dd3fc;
+    font-size: 17px;
+    font-weight: 800;
+}
+
+.osd-quality-badge.hd720 {
+    background: rgba(245, 158, 11, 0.22);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fcd34d;
+}
+
+.next-ep-banner {
+    position: absolute;
+    right: 56px;
+    bottom: 164px;
+    background: rgba(12, 18, 28, 0.94);
+    border: 2px solid var(--accent);
+    border-radius: 16px;
+    padding: 18px 28px;
+    z-index: 538;
+    text-align: right;
+}
+
+.next-ep-title {
+    font-size: 26px;
+    font-weight: 800;
+    color: #ffffff;
+    margin-bottom: 6px;
+}
+
+.next-ep-hint {
+    font-size: 18px;
+    color: #93c5fd;
+}
+
 .osd-controls {
     display: flex;
-    gap: 14px;
+    gap: 10px;
     justify-content: center;
+    flex-wrap: wrap;
     opacity: 0.45;
 }
 
 .osd-controls.toolbar-active {
     opacity: 1;
+}
+
+.btn-osd {
+    padding: 10px 18px;
+    font-size: 19px;
 }
 
 .btn-osd {

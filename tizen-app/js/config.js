@@ -14,7 +14,9 @@
         SOURCES_CACHE: 'whtv_sources_cache',
         HOME_CACHE: 'whtv_home_cache',
         HISTORY: 'whtv_history',
-        RECENT_SEARCHES: 'whtv_recent_searches'
+        RECENT_SEARCHES: 'whtv_recent_searches',
+        SKIP_GLOBAL: 'whtv_skip_global',
+        SKIP_SHOWS: 'whtv_skip_shows'
     };
 
     var MAX_HISTORY = 40;
@@ -157,6 +159,51 @@
         safeSet(KEYS.RECENT_SEARCHES, list);
     }
 
+    function getGlobalSkip() {
+        var def = { enabled: true, autoNext: true, introSec: 90, outroSec: 90 };
+        var saved = safeGet(KEYS.SKIP_GLOBAL, null);
+        if (!saved || typeof saved !== 'object') return def;
+        return {
+            enabled: saved.enabled !== false,
+            autoNext: saved.autoNext !== false,
+            introSec: typeof saved.introSec === 'number' ? saved.introSec : 90,
+            outroSec: typeof saved.outroSec === 'number' ? saved.outroSec : 90
+        };
+    }
+
+    function setGlobalSkip(cfg) {
+        safeSet(KEYS.SKIP_GLOBAL, cfg);
+    }
+
+    function getSkipConfigForTitle(title) {
+        var g = getGlobalSkip();
+        var shows = safeGet(KEYS.SKIP_SHOWS, {});
+        var key = normalizeTitleKey(title);
+        var override = (shows && key && shows[key]) ? shows[key] : {};
+        return {
+            enabled: g.enabled,
+            autoNext: g.autoNext,
+            introSec: (typeof override.introSec === 'number') ? override.introSec : g.introSec,
+            outroSec: (typeof override.outroSec === 'number') ? override.outroSec : g.outroSec,
+            isCustomIntro: typeof override.introSec === 'number',
+            isCustomOutro: typeof override.outroSec === 'number',
+            globalIntroSec: g.introSec,
+            globalOutroSec: g.outroSec
+        };
+    }
+
+    function setShowSkipOverride(title, patch) {
+        var key = normalizeTitleKey(title);
+        if (!key) return;
+        var shows = safeGet(KEYS.SKIP_SHOWS, {});
+        if (!shows || typeof shows !== 'object') shows = {};
+        var cur = shows[key] || {};
+        if (typeof patch.introSec === 'number') cur.introSec = Math.max(0, Math.floor(patch.introSec));
+        if (typeof patch.outroSec === 'number') cur.outroSec = Math.max(0, Math.floor(patch.outroSec));
+        shows[key] = cur;
+        safeSet(KEYS.SKIP_SHOWS, shows);
+    }
+
     window.WHTVConfig = {
         DEFAULT_SOURCES_URL: DEFAULT_SOURCES_URL,
         DEFAULT_HOME_URL: DEFAULT_HOME_URL,
@@ -177,6 +224,10 @@
         findHistoryForTitle: findHistoryForTitle,
         clearHistory: clearHistory,
         getRecentSearches: getRecentSearches,
-        addRecentSearch: addRecentSearch
+        addRecentSearch: addRecentSearch,
+        getGlobalSkip: getGlobalSkip,
+        setGlobalSkip: setGlobalSkip,
+        getSkipConfigForTitle: getSkipConfigForTitle,
+        setShowSkipOverride: setShowSkipOverride
     };
 })(window);

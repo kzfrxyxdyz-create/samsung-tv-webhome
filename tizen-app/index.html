@@ -203,13 +203,21 @@
             <div id="scrub-hud-time" class="scrub-hud-time">00:00 / 00:00</div>
         </div>
 
+        <div id="next-ep-banner" class="next-ep-banner" style="display:none;">
+            <div id="next-ep-title" class="next-ep-title">即將跳過片尾 · 5 秒後播放下一集</div>
+            <div id="next-ep-hint" class="next-ep-hint">確定鍵：立刻下一集　返回鍵：取消並繼續看片尾</div>
+        </div>
+
         <div id="player-osd" class="player-osd">
             <div class="osd-top">
                 <div>
                     <div id="osd-title" class="osd-title">影片標題</div>
-                    <div id="osd-subtitle" class="osd-subtitle">線路名稱 · 第 1 集</div>
+                    <div class="osd-sub-row">
+                        <span id="osd-subtitle" class="osd-subtitle">線路名稱 · 第 1 集</span>
+                        <span id="osd-quality-badge" class="osd-quality-badge" style="display:none;">偵測畫質中</span>
+                    </div>
                 </div>
-                <div class="osd-hint">左右鍵：快轉／倒退（連按加速）　確定鍵：暫停／繼續　下鍵：工具列　返回鍵：退出</div>
+                <div class="osd-hint">左右鍵：快轉／倒退　確定鍵：暫停／繼續　下鍵：工具列　返回鍵：退出</div>
             </div>
             <div class="osd-bottom">
                 <div class="progress-wrap">
@@ -221,11 +229,14 @@
                 </div>
                 <div id="osd-controls" class="osd-controls">
                     <button id="ctrl-prev" class="btn btn-osd focusable">⏮ 上一集</button>
-                    <button id="ctrl-rew" class="btn btn-osd focusable">⏪ -15秒</button>
+                    <button id="ctrl-rew" class="btn btn-osd focusable">⏪ -10秒</button>
                     <button id="ctrl-toggle" class="btn btn-primary btn-osd focusable">⏸ 暫停</button>
-                    <button id="ctrl-fwd" class="btn btn-osd focusable">⏩ +15秒</button>
+                    <button id="ctrl-fwd" class="btn btn-osd focusable">⏩ +10秒</button>
                     <button id="ctrl-next" class="btn btn-osd focusable">⏭ 下一集</button>
-                    <button id="ctrl-switch" class="btn btn-osd focusable">🔄 切換片源</button>
+                    <button id="ctrl-skip-mode" class="btn btn-osd focusable">跳片頭尾：90秒</button>
+                    <button id="ctrl-set-intro" class="btn btn-osd focusable">✂ 設片頭</button>
+                    <button id="ctrl-set-outro" class="btn btn-osd focusable">✂ 設片尾</button>
+                    <button id="ctrl-switch" class="btn btn-osd focusable">🔄 換線</button>
                     <button id="ctrl-exit" class="btn btn-osd focusable">✕ 退出</button>
                 </div>
             </div>
