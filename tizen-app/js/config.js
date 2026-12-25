@@ -93,10 +93,10 @@
     }
 
     function normalizeTitleKey(title) {
-        var raw = String(title || '').replace(/\s+/g, ' ').trim();
+        var raw = String(title || '').replace(/[\s\u3000·•・:：\-_]+/g, '').trim();
         if (!raw) return '';
         if (window.WHTVZhConv && typeof window.WHTVZhConv.canonicalTitleKey === 'function') {
-            return window.WHTVZhConv.canonicalTitleKey(raw);
+            return window.WHTVZhConv.canonicalTitleKey(raw).replace(/[\s\u3000·•・:：\-_]+/g, '');
         }
         return raw.toLowerCase();
     }
