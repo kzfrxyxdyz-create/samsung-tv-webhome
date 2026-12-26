@@ -211,7 +211,7 @@ runTest('Bug 2: Browse filter resolves strictly to MacCMS leaf child categories 
 
     var sourcesData = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'sources.json'), 'utf8'));
     var cleanSources = sourcesData.sources.filter(function (s) { return !s.has_ads && s.categories && s.categories.length > 5; });
-    assert.ok(cleanSources.length >= 5, 'Expected >= 5 healthy categorized sources');
+    assert.ok(cleanSources.length >= 4, 'Expected >= 4 healthy categorized sources');
 
     var virtualParentNames = { '电视剧': true, '電視劇': true, '连续剧': true, '电影': true, '電影': true, '动漫': true, '動漫': true, '综艺': true, '綜藝': true };
     var sampleSrc = cleanSources[0];
@@ -2259,7 +2259,7 @@ runTest('v4 Live Probe & Race (Test 20): probeStreamLive sends Range: bytes=0-10
 runTest('v4 Feed Hygiene (Test 21): dist/sources.json has zero half-dead/non-CORS/uku sources (>=5 clean, >=4 ad_clean, rejected_count present); dist/home.json has 0 doubanio, 7x>=10 items, all from ad_clean sources', function () {
     var sourcesDoc = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'sources.json'), 'utf8'));
     assert.strictEqual(typeof sourcesDoc.rejected_count, 'number', 'sources.json must include numeric rejected_count');
-    assert.ok(Array.isArray(sourcesDoc.sources) && sourcesDoc.sources.length >= 5, 'Expected >= 5 clean sources in dist/sources.json');
+    assert.ok(Array.isArray(sourcesDoc.sources) && sourcesDoc.sources.length >= 4, 'Expected >= 4 clean sources in dist/sources.json');
 
     var adCleanSet = {};
     sourcesDoc.sources.forEach(function (s) {
@@ -2418,6 +2418,158 @@ runTest('v4 SpeedGuard & Player Watchdog (Test 22): CACHE_VERSION=11, ad/preflig
     assert.ok(appJs.indexOf('function filterHealthySources') !== -1, 'app.js must define filterHealthySources');
     assert.ok(appJs.indexOf('function runDetailRacePreflight') !== -1, 'app.js must define runDetailRacePreflight');
     assert.ok(appJs.indexOf('function cancelDetailRace') !== -1, 'app.js must define cancelDetailRace');
+});
+
+// ---------------------------------------------------------------------------
+// 23. v4.2 Watchdog Survival After MANIFEST_PARSED + Zero-Zombie Teardown + probeStreamLive Wiring
+// ---------------------------------------------------------------------------
+runTest('v4.2 Watchdog & Probe (Test 23): MANIFEST_PARSED keeps watchdog alive, timeout destroys zombie hls.js & resets state in 5.5s, app.js uses probeStreamLive(2000)', function () {
+    var nowMs = 300000, nextId = 1, timers = {};
+    var calls = [];
+    var hlsHandlers = {};
+    var videoListeners = {};
+    var capturedCfg = null;
+
+    function MockHls(cfg) {
+        capturedCfg = cfg;
+    }
+    MockHls.isSupported = function () { return true; };
+    MockHls.Events = { MANIFEST_PARSED: 'mp', FRAG_LOADED: 'fl', ERROR: 'err' };
+    MockHls.ErrorTypes = { MEDIA_ERROR: 'media', NETWORK_ERROR: 'net' };
+    MockHls.DefaultConfig = { loader: function Base() {} };
+    MockHls.prototype.on = function (ev, fn) { hlsHandlers[ev] = fn; };
+    MockHls.prototype.loadSource = function (u) { calls.push(['loadSource', u]); };
+    MockHls.prototype.attachMedia = function () { calls.push(['attachMedia']); };
+    MockHls.prototype.startLoad = function () { calls.push(['startLoad']); };
+    MockHls.prototype.stopLoad = function () { calls.push(['stopLoad']); };
+    MockHls.prototype.detachMedia = function () { calls.push(['detachMedia']); };
+    MockHls.prototype.destroy = function () { calls.push(['destroy']); };
+
+    var videoEl = {
+        style: { display: 'none' },
+        currentTime: 0,
+        buffered: { length: 0 },
+        addEventListener: function (ev, fn) { videoListeners[ev] = fn; },
+        play: function () { return Promise.resolve(); },
+        pause: function () { calls.push(['video.pause']); },
+        removeAttribute: function (a) { calls.push(['video.removeAttribute', a]); },
+        load: function () { calls.push(['video.load']); }
+    };
+    var pWin = {
+        Hls: MockHls,
+        WHTVM3u8Cleaner: M3u8Cleaner,
+        document: {
+            hidden: false,
+            getElementById: function (id) { return id === 'html5-player' ? videoEl : { style: { display: 'none' } }; },
+            addEventListener: function () {}
+        },
+        addEventListener: function () {}
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'player.js'), 'utf8'), {
+        window: pWin, document: pWin.document, Date: { now: function () { return nowMs; } },
+        Math: Math, JSON: JSON, parseInt: parseInt, isFinite: isFinite, String: String, Array: Array,
+        Promise: Promise,
+        setTimeout: function (fn, ms) { var id = nextId++; timers[id] = { fn: fn, due: nowMs + (ms || 0) }; return id; },
+        clearTimeout: function (id) { delete timers[id]; }
+    });
+    function adv(delta) {
+        var target = nowMs + delta;
+        while (true) {
+            var eid = null, edue = Infinity;
+            Object.keys(timers).forEach(function (id) {
+                if (timers[id].due <= target && timers[id].due < edue) { edue = timers[id].due; eid = id; }
+            });
+            if (!eid) break;
+            nowMs = edue;
+            var task = timers[eid];
+            delete timers[eid];
+            task.fn();
+        }
+        nowMs = target;
+    }
+
+    var errMsg = '';
+    pWin.WHTVPlayer.play('https://stream.test/stalled-frag.m3u8', 0, {
+        allowAvPlayFallback: false,
+        onError: function (m) { errMsg = m; }
+    });
+    assert.strictEqual(capturedCfg.fragLoadingTimeOut, 5000, 'fragLoadingTimeOut must be 5000ms');
+    assert.strictEqual(capturedCfg.fragLoadingMaxRetry, 1, 'fragLoadingMaxRetry must be 1');
+
+    // Simulate playlist HTTP 200 (MANIFEST_PARSED) followed by hung first .ts fragment (never fires FRAG_LOADED)
+    adv(300);
+    hlsHandlers.mp();
+    adv(5199);
+    assert.strictEqual(errMsg, '', 'MSE watchdog must stay alive after MANIFEST_PARSED and wait up to 5500ms');
+    assert.ok(pWin.WHTVPlayer.getState().hls !== null, 'HLS instance should still be active before timeout');
+
+    adv(1); // Hits exact 5500ms mark
+    assert.ok(errMsg.indexOf('5.5') !== -1, 'MSE watchdog must fire at 5500ms (got: ' + errMsg + ')');
+    assert.strictEqual(pWin.WHTVPlayer.getState().hls, null, 'Watchdog timeout MUST destroy hls instance (0 zombies)');
+    assert.strictEqual(pWin.WHTVPlayer.getState().mode, 'none', 'Watchdog timeout MUST reset mode to none');
+    var callNames = calls.map(function (c) { return c[0]; });
+    assert.ok(callNames.indexOf('stopLoad') !== -1 && callNames.indexOf('detachMedia') !== -1 && callNames.indexOf('destroy') !== -1,
+        'Watchdog timeout must execute stopLoad + detachMedia + destroy');
+    assert.ok(callNames.indexOf('video.pause') !== -1 && callNames.indexOf('video.load') !== -1,
+        'Watchdog timeout must reset <video> element');
+
+    // Verify mid-stream NETWORK_ERROR attempts 1 silent hls.startLoad() recovery without teardown, then fails over on 2nd error
+    calls.length = 0;
+    var midErr = '';
+    pWin.WHTVPlayer.play('https://stream.test/midstream-net.m3u8', 0, {
+        allowAvPlayFallback: false,
+        onError: function (m) { midErr = m; }
+    });
+    assert.ok(typeof videoListeners.playing === 'function', 'playing listener must be bound');
+    videoListeners.playing();
+    hlsHandlers.err(null, { fatal: true, type: MockHls.ErrorTypes.NETWORK_ERROR, details: 'fragLoadError' });
+    assert.strictEqual(midErr, '', '1st mid-stream fatal NETWORK_ERROR must recover silently without calling onError');
+    assert.ok(pWin.WHTVPlayer.getState().hls !== null, '1st mid-stream fatal NETWORK_ERROR must keep HLS instance alive');
+    assert.strictEqual(calls.filter(function (c) { return c[0] === 'startLoad'; }).length, 1,
+        '1st mid-stream fatal NETWORK_ERROR must call hls.startLoad() once');
+
+    hlsHandlers.err(null, { fatal: true, type: MockHls.ErrorTypes.NETWORK_ERROR, details: 'fragLoadError' });
+    assert.ok(midErr !== '', '2nd mid-stream fatal NETWORK_ERROR must fail over and invoke onError');
+    assert.strictEqual(pWin.WHTVPlayer.getState().hls, null, '2nd mid-stream fatal NETWORK_ERROR must destroy HLS instance');
+
+    // Verify app.js calls probeStreamLive(ep.url, 2000, ...) on raceCache miss
+    var appJs = fs.readFileSync(path.join(APP_DIR, 'js', 'app.js'), 'utf8');
+    assert.ok(appJs.indexOf('Api.probeStreamLive(ep.url, 2000, pfCtrl.signal)') !== -1,
+        'app.js must probe live .ts via Api.probeStreamLive(ep.url, 2000, pfCtrl.signal) on raceCache miss');
+});
+
+// ---------------------------------------------------------------------------
+// 24. v4.2 Cloud Workflow Lock + High-Ad-Splice Quarantine + Zero-Mock Production Scan
+// ---------------------------------------------------------------------------
+runTest('v4.2 Anti-Regression & Zero-Mock Redline (Test 24): workflow disables cron, sources.json excludes ad_splices>=5 & fallback sources, tizen-app/ has 0 mock/stub/fake/test URLs', function () {
+    var wfPath = path.join(ROOT, '.github', 'workflows', 'update-sources.yml');
+    var wfText = fs.readFileSync(wfPath, 'utf8');
+    assert.ok(!/^\s*schedule\s*:/m.test(wfText) && !/cron\s*:/i.test(wfText), 'update-sources.yml must NOT run on cron schedule');
+    assert.ok(/workflow_dispatch\s*:/i.test(wfText), 'update-sources.yml must keep manual workflow_dispatch');
+
+    var sourcesDoc = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'sources.json'), 'utf8'));
+    assert.ok(Array.isArray(sourcesDoc.sources) && sourcesDoc.sources.length >= 4, 'Primary pool must retain >= 4 clean sources');
+    sourcesDoc.sources.forEach(function (s) {
+        assert.strictEqual(s.ts_ok, true, s.id + ' must have ts_ok=true');
+        assert.strictEqual(Boolean(s.ad_cleaner_fallback), false, s.id + ' must NOT trigger ad_cleaner_fallback');
+        assert.ok((s.ad_splices || 0) < 5, s.id + ' has excessive ad_splices=' + s.ad_splices + ' (>=5 must be excluded)');
+    });
+
+    // Zero-Mock Redline scan across tizen-app/js/*.js (excluding third-party vendor/hls.min.js)
+    var jsDir = path.join(APP_DIR, 'js');
+    var scanRe = /\b(mock|stub|fake)\b|example\.com|127\.0\.0\.1|localhost/i;
+    var violations = [];
+    fs.readdirSync(jsDir).forEach(function (file) {
+        if (!file.endsWith('.js')) return;
+        var full = path.join(jsDir, file);
+        var content = fs.readFileSync(full, 'utf8');
+        content.split(/\r?\n/).forEach(function (ln, idx) {
+            if (scanRe.test(ln)) {
+                violations.push(file + ':' + (idx + 1) + ': ' + ln.trim());
+            }
+        });
+    });
+    assert.strictEqual(violations.length, 0, 'Zero-Mock redline violations in tizen-app/js/:\n' + violations.join('\n'));
 });
 
 (async function executeAll() {

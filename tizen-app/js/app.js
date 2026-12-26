@@ -2894,6 +2894,10 @@
 
         if (raceFreshOk) {
             preflightPromise = Promise.resolve({ ok: true, fromRaceCache: true });
+        } else if (typeof Api.probeStreamLive === 'function') {
+            pfCtrl = Api.createAbortController();
+            appState.preflightAbortCtrl = pfCtrl;
+            preflightPromise = Api.probeStreamLive(ep.url, 2000, pfCtrl.signal);
         } else if (typeof Api.preflightM3u8 === 'function') {
             pfCtrl = Api.createAbortController();
             appState.preflightAbortCtrl = pfCtrl;
@@ -2908,6 +2912,13 @@
             }
             if ((pfRes && pfRes.aborted) || $('player-view').style.display === 'none' || appState.playbackStartAt !== playbackSessionToken) {
                 return;
+            }
+            if (pfRes && pfRes.ok && !pfRes.fromRaceCache) {
+                appState.raceCache[ep.url] = { ts: Date.now(), probe: pfRes };
+                if (pfRes.adSplices > 0 && typeof Config.recordSourceAds === 'function') {
+                    Config.recordSourceAds(detail.source_id, pfRes.removedSec || 0);
+                    sortSourcesWithSpeedGuard();
+                }
             }
             if (pfRes && !pfRes.ok) {
                 var failReason = pfRes.definiteDead ? 'dead' : (pfRes.timedOut ? 'timeout' : 'cors');

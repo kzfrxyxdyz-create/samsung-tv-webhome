@@ -49,7 +49,9 @@ AD_TOKEN_RE = re.compile(r"/(?:ad|ads|adv|adjump|advideo|guanggao)/", re.IGNOREC
 AD_FILE_RE = re.compile(r"^(?:ad|ads|adv)[_-]?\d+$", re.IGNORECASE)
 
 MAX_AUDIT_SAMPLES = 3
-MIN_CLEAN_TS_POOL = 5
+MIN_CLEAN_TS_POOL = 3
+MAX_PRIMARY_AD_SPLICES = 4
+SAFETY_MIN_DURATION_RATIO = 0.85
 
 
 def load_s2t_converter() -> tuple[dict[str, str], list[list[str]]]:
@@ -293,12 +295,14 @@ def extract_seg_sig(abs_url: str) -> dict[str, Any]:
     }
 
 
-def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, tuple[str, float] | None]:
+def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, bool, float, tuple[str, float] | None]:
     """
     Mirrors m3u8-cleaner.js heuristics:
     - Counts injected ad discontinuity blocks (2.5s..32s + host/dir/filename/key jump),
-      NEVER flagging legitimate FFmpeg discontinuities (e.g. 魔都/牛牛) that share main CDN path/pattern.
-    - Returns (ad_splices_count, (representative_main_segment_abs_url, extinf_duration_sec)).
+      NEVER flagging legitimate FFmpeg discontinuities that share main CDN path/pattern.
+    - Tracks whether removing those blocks would drop duration below SAFETY_MIN_DURATION_RATIO (0.85),
+      matching m3u8-cleaner.js's usedFallback safety valve.
+    - Returns (ad_splices_count, used_fallback, removed_sec, (representative_main_segment_abs_url, extinf_duration_sec)).
     """
     blocks: list[dict[str, Any]] = []
     cur_block: dict[str, Any] | None = None
@@ -350,7 +354,7 @@ def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, tupl
 
     non_empty = [b for b in blocks if b["segments"]]
     if not non_empty:
-        return 0, None
+        return 0, False, 0.0, None
 
     origin_w: dict[str, float] = {}
     pat_w: dict[str, float] = {}
@@ -370,6 +374,9 @@ def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, tupl
     dom_key = max(key_w.items(), key=lambda kv: kv[1])[0]
 
     ad_splices = 0
+    removed_sec = 0.0
+    total_sec = sum(b["dur"] for b in non_empty)
+    kept_blocks = 0
     first_main_seg: tuple[str, float] | None = None
 
     for b in non_empty:
@@ -382,15 +389,23 @@ def analyze_media_playlist(playlist_body: str, base_url: str) -> tuple[int, tupl
         is_ad = len(non_empty) >= 2 and is_short and (origin_mm or pat_mm or ad_tok or key_mm)
         if is_ad:
             ad_splices += 1
-        elif first_main_seg is None:
-            pick = segs[1] if len(segs) >= 2 else segs[0]
-            first_main_seg = (pick["url"], pick["dur"])
+            removed_sec += b["dur"]
+        else:
+            kept_blocks += 1
+            if first_main_seg is None:
+                pick = segs[1] if len(segs) >= 2 else segs[0]
+                first_main_seg = (pick["url"], pick["dur"])
+
+    used_fallback = False
+    if ad_splices > 0 and total_sec > 0:
+        if kept_blocks == 0 or ((total_sec - removed_sec) / total_sec) < SAFETY_MIN_DURATION_RATIO:
+            used_fallback = True
 
     if first_main_seg is None:
         s0 = non_empty[0]["segments"][0]
         first_main_seg = (s0["url"], s0["dur"])
 
-    return ad_splices, first_main_seg
+    return ad_splices, used_fallback, round(removed_sec, 2), first_main_seg
 
 
 def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
@@ -402,6 +417,8 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
         "measured_mbps": 0.0,
         "ad_splices": 0,
         "ad_clean": False,
+        "ad_cleaner_fallback": False,
+        "ad_removed_sec": 0.0,
         "strict_ssl_ok": True,
         "standard_port": True,
         "cors_ok": False,
@@ -495,8 +512,10 @@ def probe_m3u8_info(url: str, timeout: float = 6.5) -> dict[str, Any]:
                     info["fail_reason"] = f"variant_http_{s_status}"
                     return info
 
-        ad_splices, target_seg = analyze_media_playlist(playlist_body, playlist_url)
+        ad_splices, used_fallback, removed_sec, target_seg = analyze_media_playlist(playlist_body, playlist_url)
         info["ad_splices"] = ad_splices
+        info["ad_cleaner_fallback"] = used_fallback
+        info["ad_removed_sec"] = removed_sec
 
         # 3. Verify AES-128 #EXT-X-KEY URI if present (strict CA SSL + CORS)
         key_ok = True
@@ -739,7 +758,8 @@ def check_source(seed: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str,
     # Sum ad splices across all readable playlists so ANY 1 bad sample blocks ad_clean=True
     total_ad_splices = sum(int(p["ad_splices"]) for p in m3u8_probes)
     max_ad_splices = max((int(p["ad_splices"]) for p in m3u8_probes), default=0)
-    ad_clean = ts_ok and total_ad_splices == 0 and not has_ads and not hard_ads
+    ad_cleaner_fallback = any(bool(p.get("ad_cleaner_fallback")) for p in m3u8_probes)
+    ad_clean = ts_ok and total_ad_splices == 0 and not ad_cleaner_fallback and not has_ads and not hard_ads
 
     if ts_ok:
         strict_ssl_ok = True
@@ -809,6 +829,7 @@ def check_source(seed: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str,
         "measured_mbps": measured_mbps,
         "ad_splices": total_ad_splices,
         "ad_clean": ad_clean,
+        "ad_cleaner_fallback": ad_cleaner_fallback,
         "strict_ssl_ok": strict_ssl_ok,
         "standard_port": standard_port,
         "quality_tier": quality_tier,
@@ -1104,14 +1125,25 @@ def main() -> int:
 
     enrich_cdn_geoip(all_records)
 
-    clean_ts_sources = [
-        r for r in all_records
-        if r.get("ts_ok") and not r.get("has_ads") and not r.get("hard_ads")
-    ]
-    ad_ts_sources = [
-        r for r in all_records
-        if r.get("ts_ok") and (r.get("has_ads") or r.get("hard_ads"))
-    ]
+    clean_ts_sources = []
+    ad_ts_sources = []
+    for r in all_records:
+        if not r.get("ts_ok"):
+            continue
+        if r.get("has_ads") or r.get("hard_ads"):
+            ad_ts_sources.append(r)
+            continue
+        if r.get("ad_cleaner_fallback"):
+            rejected_reasons.append({"id": r["id"], "name": r["name"], "reason": "ad_cleaner_fallback_triggered"})
+            continue
+        if int(r.get("ad_splices") or 0) > MAX_PRIMARY_AD_SPLICES:
+            rejected_reasons.append({
+                "id": r["id"],
+                "name": r["name"],
+                "reason": f"high_ad_splices_{int(r.get('ad_splices') or 0)}",
+            })
+            continue
+        clean_ts_sources.append(r)
 
     if len(clean_ts_sources) >= MIN_CLEAN_TS_POOL:
         final_sources = list(clean_ts_sources)

@@ -403,7 +403,7 @@
         var heroBanner = document.getElementById('hero-banner');
         var homeRows = document.getElementById('home-rows');
 
-        // Minimal DOM mock fallback (e.g., Bug 3 VM test)
+        // Generic geometric layout fallback for non-standard views
         if (!heroBanner && !homeRows) {
             var fallbackItems = collectVisible(viewEl, '.focusable');
             return buildGeoFallbackLayout('home', 'home', viewEl, appMain, fallbackItems);

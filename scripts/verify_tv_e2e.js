@@ -24,6 +24,18 @@ class CdpClient {
         this.pending = new Map();
         this.exceptions = [];
         this.consoleErrors = [];
+        this.eventHandlers = new Map();
+    }
+
+    on(method, fn) {
+        if (!this.eventHandlers.has(method)) this.eventHandlers.set(method, []);
+        this.eventHandlers.get(method).push(fn);
+    }
+
+    off(method, fn) {
+        const list = this.eventHandlers.get(method);
+        if (!list) return;
+        this.eventHandlers.set(method, list.filter((h) => h !== fn));
     }
 
     async connect() {
@@ -44,6 +56,10 @@ class CdpClient {
                     this.exceptions.push(msg.params);
                 } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params && msg.params.type === 'error') {
                     this.consoleErrors.push(msg.params);
+                } else if (msg.method && this.eventHandlers.has(msg.method)) {
+                    for (const fn of this.eventHandlers.get(msg.method)) {
+                        try { fn(msg.params); } catch (_) {}
+                    }
                 }
             });
         });
@@ -223,7 +239,7 @@ async function main() {
                     };
                 })()`);
                 return (st && st.ok) ? st : null;
-            }, 22000, 350);
+            }, 12000, 350);
             assert.ok(playRes && playRes.hw, `Home movie "${pick.label}" failed to reach hardware PLAYING on TV!`);
             console.log(`  [PASS 1B] 首頁實機點播「${pick.label}」成功起播 (${((Date.now() - tStart) / 1000).toFixed(2)}s): mode=${playRes.mode} | ${playRes.sub} | buffered=${Math.round(playRes.bufMs / 1000)}s`);
             // Exit player & detail back to Home
@@ -900,7 +916,7 @@ async function main() {
                     return null;
                 })()`);
                 return (st && st.done) ? st : null;
-            }, 12000, 250);
+            }, 10000, 250);
 
             const hlsElapsedMs = Date.now() - tHls0;
             await cdp.evalJson(`(() => {
@@ -927,129 +943,262 @@ async function main() {
             }
         }
 
-        // 11C: Let prior 1080P MSE buffer teardown & GC settle before timing pLoader
-        await sleep(800);
-        // In-memory pLoader + 302 responseURL ad-splice stripping benchmark on real TV Chromium
-        const pLoaderRes = await cdp.evalJson(`(() => {
-            const lines = [
-                '#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6',
-                '#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000'
+        // 11C: REAL online ad-spliced source test (NO Mock/fake playlists!)
+        await sleep(600);
+        const realAdCandidate = await cdp.evalJson(`(async () => {
+            const adApis = [
+                { id: 'mdzy', name: '魔都資源', api: 'https://www.mdzyapi.com/api.php/provide/vod/' },
+                { id: 'yyzy', name: '鴨鴨資源', api: 'https://cj.yayazy.net/api.php/provide/vod/' }
             ];
-            for (let i = 0; i < 60; i++) {
-                lines.push('#EXTINF:4.0,', 'segA' + (1000 + i) + '.ts');
+            for (const src of adApis) {
+                try {
+                    const data = await window.WHTVApi.fetchJson(src.api + '?ac=detail&pg=1', 6000);
+                    const items = Array.isArray(data.list) ? data.list.slice(0, 10) : [];
+                    for (const it of items) {
+                        const eps = window.WHTVApi.parseM3u8Episodes(it.vod_play_from, it.vod_play_url);
+                        if (!eps.length) continue;
+                        const epUrl = eps[0].url;
+                        let text = await window.WHTVApi.fetchRawText(epUrl, 6000);
+                        let finalUrl = epUrl;
+                        if (/#EXT-X-STREAM-INF/i.test(text)) {
+                            const vUrl = window.WHTVM3u8Cleaner.pickBestVariantFromMaster(text, finalUrl);
+                            if (vUrl) {
+                                text = await window.WHTVApi.fetchRawText(vUrl, 6000);
+                                finalUrl = vUrl;
+                            }
+                        }
+                        const res = window.WHTVM3u8Cleaner.cleanM3u8Manifest(text, finalUrl);
+                        if (res.ok && res.removedBlocks >= 1 && res.removedSegments >= 1 && res.removedSec > 0 && !res.usedFallback) {
+                            return {
+                                ok: true,
+                                sourceId: src.id,
+                                sourceName: src.name,
+                                title: it.vod_name,
+                                epUrl,
+                                finalUrl,
+                                removedBlocks: res.removedBlocks,
+                                removedSegments: res.removedSegments,
+                                removedSec: res.removedSec,
+                                originalTotalSec: res.originalTotalSec,
+                                usedFallback: res.usedFallback
+                            };
+                        }
+                    }
+                } catch (e) {}
             }
-            lines.push(
-                '#EXT-X-DISCONTINUITY', '#EXT-X-KEY:METHOD=NONE',
-                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a1.ts',
-                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a2.ts',
-                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a3.ts',
-                '#EXTINF:2.5,', 'https://ad-tv.example.com/adv/a4.ts',
-                '#EXT-X-DISCONTINUITY',
-                '#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000'
-            );
-            for (let j = 0; j < 60; j++) {
-                lines.push('#EXTINF:4.0,', 'segB' + (2000 + j) + '.ts');
-            }
-            lines.push('#EXT-X-ENDLIST');
-            const dirty = lines.join('\\n');
-            const redir = 'https://new-tv-cdn.example.com/2026/ep1/index.m3u8';
-            function MockBase(cfg) { this.cfg = cfg; this.stats = {}; this.context = null; }
-            MockBase.prototype.load = function (ctx, cfg, cbs) {
-                cbs.onSuccess({ url: '', data: dirty }, {}, ctx, { responseURL: redir });
-            };
-            MockBase.prototype.abort = function () {};
-            MockBase.prototype.destroy = function () {};
-            let adEv = null;
-            const Loader = window.WHTVM3u8Cleaner.createHlsPlaylistLoader(MockBase, {
-                onAdsRemoved: function (info) { adEv = info; }
-            });
-            const inst = new Loader({});
-            let out = '';
-            inst.load({ url: 'https://old-tv.example.com/start.m3u8', ad_clean: true }, {}, {
-                onSuccess: function (r) { out = r.data || ''; }
-            });
-            const coldScanMs = adEv ? adEv.scanMs : -1;
-
-            // Warm steady-state benchmark: 5 consecutive runs via pLoader after initial call
-            const warmSamples = [];
-            for (let run = 0; run < 5; run++) {
-                let warmEv = null;
-                const WLoader = window.WHTVM3u8Cleaner.createHlsPlaylistLoader(MockBase, {
-                    onAdsRemoved: function (info) { warmEv = info; }
-                });
-                const wInst = new WLoader({});
-                wInst.load({ url: 'https://old-tv.example.com/start.m3u8', ad_clean: true }, {}, {
-                    onSuccess: function () {}
-                });
-                if (warmEv) warmSamples.push(warmEv.scanMs);
-            }
-            const sortedWarm = warmSamples.slice().sort((a, b) => a - b);
-            const warmMedianMs = sortedWarm.length ? sortedWarm[Math.floor(sortedWarm.length / 2)] : -1;
-
-            return {
-                hasNewKey: out.includes('URI="https://new-tv-cdn.example.com/2026/ep1/key.key"'),
-                hasNewSegA: out.includes('https://new-tv-cdn.example.com/2026/ep1/segA1000.ts'),
-                hasNewSegB: out.includes('https://new-tv-cdn.example.com/2026/ep1/segB2000.ts'),
-                hasOldUrl: out.includes('old-tv.example.com'),
-                hasAdUrl: out.includes('ad-tv.example.com'),
-                adEv,
-                coldScanMs,
-                warmSamples,
-                warmMedianMs,
-                stats: window.WHTVM3u8Cleaner.getLastCleanStats()
-            };
+            return { ok: false, reason: 'no_live_ad_spliced_sample_found' };
         })()`);
-        assert.strictEqual(pLoaderRes.hasNewKey && pLoaderRes.hasNewSegA && pLoaderRes.hasNewSegB, true, 'pLoader failed to resolve relative URLs against post-302 responseURL on TV!');
-        assert.strictEqual(pLoaderRes.hasOldUrl, false, 'pLoader leaked pre-302 URL on TV!');
-        assert.strictEqual(pLoaderRes.hasAdUrl, false, 'pLoader failed to strip ad splice on TV!');
-        assert.ok(pLoaderRes.adEv && pLoaderRes.adEv.removedBlocks === 1 && pLoaderRes.adEv.removedSegments === 4, 'pLoader onAdsRemoved stats mismatch on TV!');
-        console.log(`           實機 pLoader 量測: 冷啟動=${pLoaderRes.coldScanMs}ms | 穩態中位數=${pLoaderRes.warmMedianMs}ms | 樣本=[${pLoaderRes.warmSamples.join(', ')}]`);
-        assert.ok(pLoaderRes.coldScanMs >= 0 && pLoaderRes.coldScanMs < 10, `TV pLoader coldScanMs too slow: ${pLoaderRes.coldScanMs}ms (must be < 10ms)`);
-        assert.ok(pLoaderRes.warmMedianMs >= 0 && pLoaderRes.warmMedianMs < 5, `TV pLoader warmMedianMs too slow: ${pLoaderRes.warmMedianMs}ms (samples=[${pLoaderRes.warmSamples.join(', ')}], must be < 5ms)`);
-        console.log(`           實機 pLoader 記憶體去廣告成功: 302基準補全=true | 拔除=${pLoaderRes.adEv.removedBlocks}段/${pLoaderRes.adEv.removedSegments}片(${pLoaderRes.adEv.removedSec}s) | 冷啟動=${pLoaderRes.coldScanMs}ms (<10ms) | 穩態中位數=${pLoaderRes.warmMedianMs}ms (<5ms, 樣本=[${pLoaderRes.warmSamples.join(', ')}])`);
+        assert.ok(realAdCandidate && realAdCandidate.ok, `Could not find real online ad-spliced sample: ${JSON.stringify(realAdCandidate)}`);
 
-        // 11D: Live multi-line racePreflightCandidates on real TV using「慶餘年」
+        await cdp.evalJson(`((u) => {
+            window.__whtvP11cAds = [];
+            window.__whtvP11cErr = '';
+            window.WHTVM3u8Cleaner.resetCleanStats();
+            document.getElementById('app-main').classList.add('player-sleeping');
+            const pv = document.getElementById('player-view');
+            if (pv) pv.style.display = 'block';
+            window.WHTVPlayer.play(u, 0, {
+                allowAvPlayFallback: false,
+                onAdsRemoved: function (info) { window.__whtvP11cAds.push(info); },
+                onError: function (msg) { window.__whtvP11cErr = msg; }
+            });
+            return true;
+        })(${JSON.stringify(realAdCandidate.epUrl)})`);
+
+        const tAdPlay0 = Date.now();
+        const realAdPlay = await waitUntil(async () => {
+            const st = await cdp.evalJson(`(() => {
+                const v = document.getElementById('html5-player');
+                const ps = window.WHTVPlayer.getState();
+                const err = window.__whtvP11cErr || '';
+                const playing = ps.mode === 'mse-hw' && v && !v.paused && v.readyState >= 2 && (v.currentTime > 0.25 || ps.currentMs > 250);
+                if (err) return { done: true, ok: false, err };
+                if (playing && window.__whtvP11cAds.length > 0) {
+                    return {
+                        done: true,
+                        ok: true,
+                        w: v.videoWidth,
+                        h: v.videoHeight,
+                        curSec: v.currentTime,
+                        ads: window.__whtvP11cAds,
+                        stats: window.WHTVM3u8Cleaner.getLastCleanStats()
+                    };
+                }
+                return null;
+            })()`);
+            return (st && st.done) ? st : null;
+        }, 12000, 250);
+        const adPlayElapsedMs = Date.now() - tAdPlay0;
+        await cdp.evalJson(`(() => {
+            try { window.WHTVPlayer.stop(); } catch (e) {}
+            document.getElementById('app-main').classList.remove('player-sleeping');
+            const pv = document.getElementById('player-view');
+            if (pv) pv.style.display = 'none';
+            return true;
+        })()`);
+        assert.ok(realAdPlay && realAdPlay.ok, `Real ad-spliced playback/cleaning failed on TV: ${JSON.stringify(realAdPlay)} (source=${realAdCandidate.sourceId} 「${realAdCandidate.title}」)`);
+        const firstAdInfo = realAdPlay.ads[0];
+        assert.ok(firstAdInfo.removedBlocks >= 1 && firstAdInfo.removedSegments >= 1 && firstAdInfo.removedSec > 0, 'Real pLoader must strip >=1 ad block');
+        assert.strictEqual(realAdPlay.stats.lastUsedFallback, false, 'Real ad-spliced playlist must NOT hit 85% safety fallback');
+        console.log(`           實機真實含廣告片源 pLoader 驗證成功: [${realAdCandidate.sourceId}] 「${realAdCandidate.title}」| 拔除=${firstAdInfo.removedBlocks}段/${firstAdInfo.removedSegments}片(${firstAdInfo.removedSec}s / 原${realAdCandidate.originalTotalSec}s) | usedFallback=false | 掃描=${firstAdInfo.scanMs}ms | 起播=${adPlayElapsedMs}ms (${realAdPlay.w}x${realAdPlay.h})`);
+
+        // 11D: Live multi-line racePreflightCandidates on real TV across primary clean sources
         const raceSources = localSourcesDoc.sources.slice(0, 5).map((s) => ({
             id: s.id, name: s.name, api: s.api, ts_ok: s.ts_ok, has_ads: s.has_ads, quality_score: s.quality_score
         }));
         const raceTest = await cdp.evalJson(`(async (sources) => {
-            const hits = await window.WHTVApi.searchAllSources(sources, '慶餘年', 5);
-            const agg = window.WHTVAggregator.aggregateVodItems(hits, (sid) => {
-                const f = sources.find(x => x.id === sid);
-                return f ? f.quality_score : 0;
-            }, window.WHTVZhConv);
-            const multi = agg.find(c => Array.isArray(c.groupedSources) && c.groupedSources.length >= 2) || null;
-            if (!multi) return { ok: false, reason: 'no_multi_source_card', hitCount: hits.length, cardCount: agg.length };
-            const t0 = Date.now();
-            const r = await window.WHTVApi.racePreflightCandidates(multi.groupedSources, 0, { maxParallel: 3, timeoutMs: 4000 });
-            const elapsedMs = Date.now() - t0;
-            return {
-                ok: true,
-                title: multi.title,
-                candidateCount: multi.groupedSources.length,
-                candidateIds: multi.groupedSources.slice(0, 3).map(x => x.source_id),
-                elapsedMs,
-                winnerId: r.winner ? r.winner.candidate.source_id : null,
-                winnerProbe: r.winner ? r.winner.probe : null,
-                results: (r.results || []).map(x => ({
-                    id: x.candidate.source_id,
-                    ok: !!(x.probe && x.probe.ok),
-                    aborted: !!(x.probe && x.probe.aborted),
-                    ttfbMs: x.probe ? x.probe.ttfbMs : 0,
-                    adSplices: x.probe ? x.probe.adSplices : 0,
-                    reason: x.probe ? (x.probe.reason || '') : ''
-                }))
-            };
+            const keywords = ['慶餘年', '碟中谍', '甄嬛传'];
+            for (const kw of keywords) {
+                const hits = await window.WHTVApi.searchAllSources(sources, kw, sources.length);
+                const agg = window.WHTVAggregator.aggregateVodItems(hits, (sid) => {
+                    const f = sources.find(x => x.id === sid);
+                    return f ? f.quality_score : 0;
+                }, window.WHTVZhConv);
+                const multi = agg.find(c => Array.isArray(c.groupedSources) && c.groupedSources.length >= 2) || null;
+                if (!multi) continue;
+                const t0 = Date.now();
+                const r = await window.WHTVApi.racePreflightCandidates(multi.groupedSources, 0, { maxParallel: 3, timeoutMs: 4000 });
+                const elapsedMs = Date.now() - t0;
+                return {
+                    ok: true,
+                    keyword: kw,
+                    title: multi.title,
+                    candidateCount: multi.groupedSources.length,
+                    candidateIds: multi.groupedSources.slice(0, 3).map(x => x.source_id),
+                    elapsedMs,
+                    winnerId: r.winner ? r.winner.candidate.source_id : null,
+                    winnerProbe: r.winner ? r.winner.probe : null,
+                    results: (r.results || []).map(x => ({
+                        id: x.candidate.source_id,
+                        ok: !!(x.probe && x.probe.ok),
+                        aborted: !!(x.probe && x.probe.aborted),
+                        ttfbMs: x.probe ? x.probe.ttfbMs : 0,
+                        adSplices: x.probe ? x.probe.adSplices : 0,
+                        reason: x.probe ? (x.probe.reason || '') : ''
+                    }))
+                };
+            }
+            return { ok: false, reason: 'no_multi_source_card_across_keywords', keywords };
         })(${JSON.stringify(raceSources)})`);
         assert.ok(raceTest && raceTest.ok && raceTest.winnerId, `Multi-line racePreflightCandidates failed on TV: ${JSON.stringify(raceTest)}`);
         const abortedCount = raceTest.results.filter((x) => x.aborted).length;
         console.log(`           實機多線競速成功: 「${raceTest.title}」候選=[${raceTest.candidateIds.join(', ')}] | 勝出=${raceTest.winnerId} (TTFB=${raceTest.winnerProbe.ttfbMs}ms, ads=${raceTest.winnerProbe.adSplices}, 總耗時=${raceTest.elapsedMs}ms) | 已取消=${abortedCount}/${raceTest.results.length}條`);
-        console.log(`  [PASS 11] 新片源池/實機 hls.js/記憶體 pLoader/多線競速全套驗證完成`);
+
+        // 11E: Real CDP Fetch Fault-Injection — M3U8 HTTP 200 but first .ts hangs forever -> watchdog kills zombie <= 6.5s & switches to live line!
+        const faultPair = await cdp.evalJson(`(async (sources) => {
+            const out = [];
+            for (const src of sources.slice(0, 3)) {
+                try {
+                    const data = await window.WHTVApi.fetchJson(src.api + '?ac=detail&pg=1', 5000);
+                    const items = Array.isArray(data.list) ? data.list.slice(0, 5) : [];
+                    for (const it of items) {
+                        const eps = window.WHTVApi.parseM3u8Episodes(it.vod_play_from, it.vod_play_url);
+                        if (eps.length > 0) {
+                            const host = new URL(eps[0].url).hostname;
+                            out.push({ id: src.id, name: src.name, title: it.vod_name, url: eps[0].url, host });
+                            break;
+                        }
+                    }
+                } catch (e) {}
+                if (out.length >= 2) break;
+            }
+            return out;
+        })(${JSON.stringify(raceSources)})`);
+        assert.ok(Array.isArray(faultPair) && faultPair.length >= 2, 'Need >=2 live primary sources for real fault-injection test');
+        const stalledSrc = faultPair[0];
+        const backupSrc = faultPair[1];
+
+        let hungCount = 0;
+        const pauseHandler = (params) => {
+            // Intentionally do NOT fulfill/continue .ts requests from stalledSrc -> simulates real hung first segment!
+            if (params && params.request && params.request.url && params.request.url.includes('.ts')) {
+                hungCount++;
+                return;
+            }
+            cdp.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+        };
+        cdp.on('Fetch.requestPaused', pauseHandler);
+        let failoverPlayed = null;
+        let watchdogMs = 0;
+        let zombieCheck = null;
+        try {
+            await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*://*.ts*', requestStage: 'Request' }, { urlPattern: `*${stalledSrc.host}*/*.ts*`, requestStage: 'Request' }, { urlPattern: '*.ts*', requestStage: 'Request' }] });
+            await sleep(100);
+            const tFault0 = Date.now();
+            await cdp.evalJson(`((u) => {
+                window.__whtvFaultErr = '';
+                window.__whtvFaultAt = 0;
+                window.__whtvFaultState = null;
+                document.getElementById('app-main').classList.add('player-sleeping');
+                const pv = document.getElementById('player-view');
+                if (pv) pv.style.display = 'block';
+                window.WHTVPlayer.play(u, 0, {
+                    allowAvPlayFallback: false,
+                    onError: function (msg) {
+                        window.__whtvFaultErr = msg;
+                        window.__whtvFaultAt = Date.now();
+                        const st = window.WHTVPlayer.getState();
+                        window.__whtvFaultState = { hlsIsNull: st.hls === null, mode: st.mode, isPlaying: st.isPlaying };
+                    }
+                });
+                return true;
+            })(${JSON.stringify(stalledSrc.url)})`);
+
+            const faultDone = await waitUntil(async () => {
+                const st = await cdp.evalJson(`window.__whtvFaultErr ? { err: window.__whtvFaultErr, at: window.__whtvFaultAt, state: window.__whtvFaultState } : null`);
+                return st || null;
+            }, 7200, 150);
+            watchdogMs = Date.now() - tFault0;
+            zombieCheck = faultDone ? faultDone.state : null;
+            assert.ok(faultDone && faultDone.err, `Watchdog did not trigger within 7.2s for hung .ts on ${stalledSrc.id}`);
+            assert.ok(watchdogMs <= 6500, `Watchdog took ${watchdogMs}ms (> 6500ms limit)!`);
+            assert.ok(zombieCheck && zombieCheck.hlsIsNull === true && zombieCheck.mode === 'none', `Zombie HLS instance remained after watchdog timeout: ${JSON.stringify(zombieCheck)}`);
+            assert.ok(hungCount >= 1, 'Expected CDP Fetch.enable to actually intercept >=1 .ts request');
+        } finally {
+            cdp.off('Fetch.requestPaused', pauseHandler);
+            await cdp.send('Fetch.disable').catch(() => {});
+        }
+
+        // Immediately switch to real backup live line and verify clean MSE playback
+        const tBackup0 = Date.now();
+        await cdp.evalJson(`((u) => {
+            window.__whtvBackupErr = '';
+            window.WHTVPlayer.play(u, 0, {
+                allowAvPlayFallback: false,
+                onError: function (msg) { window.__whtvBackupErr = msg; }
+            });
+            return true;
+        })(${JSON.stringify(backupSrc.url)})`);
+        failoverPlayed = await waitUntil(async () => {
+            const st = await cdp.evalJson(`(() => {
+                const v = document.getElementById('html5-player');
+                const ps = window.WHTVPlayer.getState();
+                const err = window.__whtvBackupErr || '';
+                if (err) return { done: true, ok: false, err };
+                if (ps.mode === 'mse-hw' && v && !v.paused && v.readyState >= 2 && (v.currentTime > 0.25 || ps.currentMs > 250)) {
+                    return { done: true, ok: true, w: v.videoWidth, h: v.videoHeight };
+                }
+                return null;
+            })()`);
+            return (st && st.done) ? st : null;
+        }, 12000, 250);
+        const backupElapsedMs = Date.now() - tBackup0;
+        await cdp.evalJson(`(() => {
+            try { window.WHTVPlayer.stop(); } catch (e) {}
+            document.getElementById('app-main').classList.remove('player-sleeping');
+            const pv = document.getElementById('player-view');
+            if (pv) pv.style.display = 'none';
+            return true;
+        })()`);
+        assert.ok(failoverPlayed && failoverPlayed.ok, `Failover to backup live line ${backupSrc.id} failed: ${JSON.stringify(failoverPlayed)}`);
+        console.log(`           實機故障注入驗證成功: [${stalledSrc.id}] 攔截掛起 ${hungCount} 個 .ts → 看門狗 ${watchdogMs}ms (<=6500ms) 殺死殭屍 (hls=null, mode=none) → 秒切 [${backupSrc.id}] ${backupElapsedMs}ms 起播 (${failoverPlayed.w}x${failoverPlayed.h})`);
+        console.log(`  [PASS 11] 新片源池/實機 hls.js/真實廣告 pLoader/多線競速/故障注入全套驗證完成`);
 
         // Assert zero uncaught JS exceptions throughout entire hardware session
         assert.strictEqual(cdp.exceptions.length, 0, 'Uncaught JS exception on TV: ' + JSON.stringify(cdp.exceptions));
         console.log('  [PASS 6] 全程電視端 JavaScript 零未捕捉例外錯誤 (Runtime exceptions = 0)');
     } finally {
+        await cdp.send('Fetch.disable').catch(() => {});
         // Restore user's personal history & return TV cleanly to Home screen!
         await cdp.evalJson(`((b) => {
             try {

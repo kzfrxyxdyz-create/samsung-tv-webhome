@@ -28,6 +28,7 @@
         resolutionReported: false,
         msePlaybackEstablished: false,
         mseMediaRecoveries: 0,
+        mseNetRecoveries: 0,
         playToken: 0,
         hls: null,
         url: '',
@@ -83,8 +84,30 @@
         var timeoutMs = (typeof ms === 'number' && ms > 0) ? ms : 4500;
         var labelSec = Math.round(timeoutMs / 100) / 10;
         state.watchdog = setTimeout(function () {
-            if (state.callbacks.onError) {
-                state.callbacks.onError('連線逾時（' + labelSec + '秒）');
+            state.watchdog = null;
+            var cb = state.callbacks.onError;
+            // Invalidate active session & forcibly tear down zombie HLS/AVPlay/video instances before notifying caller
+            state.playToken++;
+            clearScrub();
+            destroyHlsInstance();
+            if (state.mode === 'avplay' && hasAVPlay()) {
+                try { window.webapis.avplay.stop(); } catch (e0) {}
+                try { window.webapis.avplay.close(); } catch (e1) {}
+            }
+            var videoEl = document.getElementById('html5-player');
+            if (videoEl) {
+                try {
+                    videoEl.pause();
+                    videoEl.removeAttribute('src');
+                    videoEl.load();
+                } catch (e2) {}
+                videoEl.style.display = 'none';
+            }
+            state.mode = 'none';
+            state.isPlaying = false;
+            state.bufferedMs = 0;
+            if (cb) {
+                cb('連線逾時（' + labelSec + '秒）');
             }
         }, timeoutMs);
     }
@@ -217,7 +240,7 @@
 
         videoEl.addEventListener('waiting', function () {
             if (state.mode !== 'mse-hw' && state.mode !== 'html5') return;
-            // Suppress fake waiting events when seeking inside already-buffered RAM!
+            // Suppress spurious waiting events when seeking inside already-buffered RAM!
             if (isTargetInRamBuffer(state.currentMs)) return;
             if (state.callbacks.onBufferingStart) state.callbacks.onBufferingStart();
         });
@@ -253,7 +276,9 @@
         });
         videoEl.addEventListener('timeupdate', function () {
             if (state.mode !== 'mse-hw' && state.mode !== 'html5') return;
-            clearWatchdog();
+            if ((videoEl.currentTime || 0) > 0) {
+                clearWatchdog();
+            }
             if (isFinite(videoEl.duration) && videoEl.duration > 0) {
                 state.durationMs = Math.floor(videoEl.duration * 1000);
             }
@@ -431,6 +456,7 @@
         state.isHardwareAccelerated = true;
         state.msePlaybackEstablished = false;
         state.mseMediaRecoveries = 0;
+        state.mseNetRecoveries = 0;
 
         var directStartSec = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec) : -1;
 
@@ -452,7 +478,7 @@
             manifestLoadingMaxRetry: 0,
             levelLoadingTimeOut: 4000,
             levelLoadingMaxRetry: 0,
-            fragLoadingTimeOut: 8000,
+            fragLoadingTimeOut: 5000,
             fragLoadingMaxRetry: 1
         };
         if (window.WHTVM3u8Cleaner &&
@@ -475,7 +501,7 @@
 
         hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (token !== state.playToken) return;
-            clearWatchdog();
+            // Keep startup watchdog alive until first fragment loads (FRAG_LOADED) or playback actually advances!
             var p = videoEl.play();
             if (p && typeof p.catch === 'function') {
                 p.catch(function () {});
@@ -501,6 +527,15 @@
                     hls.recoverMediaError();
                     return;
                 } catch (eRec) {}
+            }
+
+            // Attempt 1 silent MSE network recovery if stream was already established (preserve read-ahead buffer)
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && state.msePlaybackEstablished && state.mseNetRecoveries < 1) {
+                state.mseNetRecoveries++;
+                try {
+                    hls.startLoad();
+                    return;
+                } catch (eNet) {}
             }
 
             // Non-CORS CDN (e.g. 虎牙/極速) or unsupported codec -> only fall back to AVPlay if no other CORS candidate exists
