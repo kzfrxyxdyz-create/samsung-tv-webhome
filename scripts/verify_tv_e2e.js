@@ -120,10 +120,11 @@ async function main() {
     const cdp = new CdpClient(pageTarget.webSocketDebuggerUrl);
     await cdp.connect();
 
-    // Backup user's personal localStorage history & recent searches before automated interactions
+    // Backup user's personal localStorage history, recent searches & speedguard before automated interactions
     const backup = await cdp.evalJson(`({
         history: localStorage.getItem('whtv_history'),
-        recent: localStorage.getItem('whtv_recent_searches')
+        recent: localStorage.getItem('whtv_recent_searches'),
+        speedguard: localStorage.getItem('whtv_speedguard')
     })`);
 
     try {
@@ -483,6 +484,541 @@ async function main() {
         assert.ok(afterExit.playBtnText.includes('繼續播放'), 'Detail play button must display exact resume timestamp!');
         console.log(`  [PASS 5D] 退出播放 100% 釋放預讀記憶體與記憶續播驗證成功: hls=null | avplay=${afterExit.avState} | 按鈕：「${afterExit.playBtnText}」`);
 
+        // -------------------------------------------------------------------
+        // STEP 7: Live 30-Key Navigation Benchmark & P50/P95 Frame Intervals
+        // -------------------------------------------------------------------
+        await cdp.evalJson(`(() => {
+            if (document.getElementById('detail-modal').style.display !== 'none') {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+            }
+            document.querySelector('.nav-btn[data-view="home"]').click();
+            window.WHTVNav.focusFirstIn(document.getElementById('view-home'));
+            window.WHTVNav.setScrollTop(document.getElementById('app-main'), 0);
+            window.WHTVNav.flushPendingFrame();
+            return true;
+        })()`);
+        await sleep(250);
+
+        const bench = await cdp.evalJson(`(async () => {
+            const rows = document.querySelectorAll('#home-rows .poster-row-section');
+            const rowCount = rows.length;
+            if (rowCount < 2) return { ok: false, reason: 'insufficient home rows: ' + rowCount };
+
+            // Build exact 30-key sequence (horizontal track moves + vertical row moves) staying inside Home
+            const seq = [];
+            const maxDown1 = Math.min(3, rowCount - 1);
+            seq.push(40); // hero -> row 0 (1)
+            for (let i = 0; i < 6; i++) seq.push(39); // row 0 col 0 -> col 6 (7)
+            for (let i = 0; i < maxDown1; i++) seq.push(40); // down (7 + maxDown1)
+            for (let i = 0; i < 5; i++) seq.push(37); // left (12 + maxDown1)
+            const curRow1 = maxDown1;
+            const maxDown2 = Math.min(2, rowCount - 1 - curRow1);
+            for (let i = 0; i < maxDown2; i++) seq.push(40);
+            for (let i = 0; i < 5; i++) seq.push(39);
+            const curRow2 = curRow1 + maxDown2;
+            const maxUp = Math.min(2, curRow2);
+            for (let i = 0; i < maxUp; i++) seq.push(38);
+            while (seq.length < 30) {
+                seq.push(seq.length % 2 === 0 ? 37 : 39);
+            }
+
+            // Sample rAF intervals continuously during the 30-key run
+            const frameDeltas = [];
+            let running = true;
+            let lastTs = 0;
+            const tick = (ts) => {
+                if (lastTs > 0) frameDeltas.push(ts - lastTs);
+                lastTs = ts;
+                if (running) requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+            window.WHTVNav.resetPerfStats();
+            const fireKey = (code, rep) => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: code, which: code, repeat: !!rep, bubbles: true, cancelable: true }));
+            };
+
+            for (let i = 0; i < seq.length; i++) {
+                fireKey(seq[i], i % 4 !== 0);
+                // Mix tight rapid burst (12ms) and steady hold cadence (32ms)
+                const gap = (i >= 1 && i <= 3) ? 12 : 32;
+                await new Promise(r => setTimeout(r, gap));
+            }
+            const immediateKey = window.WHTVNav.getCurrent()?.getAttribute('data-item-key') || window.WHTVNav.getCurrent()?.id || '';
+            const perf = window.WHTVNav.getPerfStats();
+
+            // Wait 240ms to verify zero inertia / post-release drift & capture trailing frames
+            await new Promise(r => setTimeout(r, 240));
+            running = false;
+            const settledKey = window.WHTVNav.getCurrent()?.getAttribute('data-item-key') || window.WHTVNav.getCurrent()?.id || '';
+            const rapidCleared = !document.body.classList.contains('nav-rapid');
+
+            const sorted = frameDeltas.slice().sort((a, b) => a - b);
+            const pct = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] : 0;
+            const avgFrame = sorted.length ? sorted.reduce((a, b) => a + b, 0) / sorted.length : 0;
+
+            return {
+                ok: true,
+                keyCount: perf.keyCount,
+                rectCalls: perf.rectCallsDuringKeyNav,
+                queryCalls: perf.queryCallsDuringKeyNav,
+                avgKeyMs: perf.keyCount ? perf.totalKeyMs / perf.keyCount : 0,
+                maxKeyMs: perf.maxKeyMs,
+                frameCount: sorted.length,
+                p50FrameMs: pct(50),
+                p95FrameMs: pct(95),
+                estFps: avgFrame > 0 ? 1000 / avgFrame : 0,
+                immediateKey,
+                settledKey,
+                zeroDrift: immediateKey === settledKey,
+                rapidCleared
+            };
+        })()`);
+        assert.ok(bench && bench.ok, 'PASS 7 benchmark failed to execute: ' + JSON.stringify(bench));
+        assert.strictEqual(bench.keyCount, 30, `Expected 30 measured arrow keys, got ${bench.keyCount}`);
+        assert.strictEqual(bench.rectCalls, 0, `Expected 0 live getBoundingClientRect() during 30 keys, got ${bench.rectCalls}`);
+        assert.strictEqual(bench.queryCalls, 0, `Expected 0 live querySelectorAll() during 30 keys, got ${bench.queryCalls}`);
+        assert.ok(bench.avgKeyMs < 2, `Average single-key JS cost too high: ${bench.avgKeyMs.toFixed(3)}ms (target < 2ms)`);
+        assert.strictEqual(bench.zeroDrift, true, `Focus drifted after key release! immediate=${bench.immediateKey}, settled=${bench.settledKey}`);
+        assert.strictEqual(bench.rapidCleared, true, 'body.nav-rapid must clear after releasing keys');
+        console.log(`  [PASS 7] 實機 30 鍵零重排基準: rect=${bench.rectCalls} | query=${bench.queryCalls} | 單鍵JS均=${bench.avgKeyMs.toFixed(3)}ms / 最大=${bench.maxKeyMs.toFixed(3)}ms`);
+        console.log(`           實機幀間隔: P50=${bench.p50FrameMs.toFixed(1)}ms | P95=${bench.p95FrameMs.toFixed(1)}ms | 估算FPS=${bench.estFps.toFixed(1)} (${bench.frameCount}幀) | 放手零拖尾=${bench.zeroDrift} | nav-rapid已解除=${bench.rapidCleared}`);
+
+        // -------------------------------------------------------------------
+        // STEP 8: Live Full-Site View Memory & Two-Stage Back Elevator
+        // -------------------------------------------------------------------
+        const memHomeSetup = await cdp.evalJson(`(async () => {
+            const rows = document.querySelectorAll('#home-rows .poster-row-section');
+            const targetRowIdx = Math.min(3, rows.length - 1);
+            const targetSec = rows[targetRowIdx];
+            const targetRow = targetSec.querySelector('.poster-row');
+            const cards = targetSec.querySelectorAll('.poster-card');
+            const targetCardIdx = Math.min(4, cards.length - 1);
+            const targetCard = cards[targetCardIdx];
+
+            // Navigate via focusFirstIn + key steps or setFocus(true) so Nav computes exact scrollTop & trackX
+            window.WHTVNav.setFocus(targetCard, true);
+            window.WHTVNav.flushPendingFrame();
+            await new Promise(r => setTimeout(r, 150));
+
+            return {
+                rowIdx: targetRowIdx,
+                cardIdx: targetCardIdx,
+                itemKey: targetCard.getAttribute('data-item-key') || '',
+                title: targetCard.querySelector('.card-title')?.textContent || '',
+                scrollTop: window.WHTVNav.getScrollTop(document.getElementById('app-main')),
+                trackX: window.WHTVNav.getRowTrackOffset(targetRow)
+            };
+        })()`);
+        assert.ok(memHomeSetup && memHomeSetup.itemKey, 'PASS 8 Home target card missing');
+
+        // 8A: Detail round-trip on Home deep card
+        await cdp.evalJson(`(() => { window.WHTVNav.getCurrent().click(); return true; })()`);
+        await waitUntil(async () => await cdp.evalJson(`document.getElementById('detail-modal').style.display !== 'none'`), 5000);
+        await sleep(200);
+        await cdp.evalJson(`(() => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+            return true;
+        })()`);
+        await sleep(250);
+        const memHomeAfterDetail = await cdp.evalJson(`(() => {
+            const cur = window.WHTVNav.getCurrent();
+            const row = cur ? cur.closest('.poster-row') : null;
+            return {
+                itemKey: cur ? (cur.getAttribute('data-item-key') || '') : '',
+                scrollTop: window.WHTVNav.getScrollTop(document.getElementById('app-main')),
+                trackX: row ? window.WHTVNav.getRowTrackOffset(row) : -1
+            };
+        })()`);
+        const homeScrollErr = Math.abs(memHomeAfterDetail.scrollTop - memHomeSetup.scrollTop);
+        const homeTrackErr = Math.abs(memHomeAfterDetail.trackX - memHomeSetup.trackX);
+        assert.strictEqual(memHomeAfterDetail.itemKey, memHomeSetup.itemKey, 'Home detail return did not restore exact card!');
+        assert.ok(homeScrollErr <= 2, `Home detail return scrollTop drift ${homeScrollErr}px > 2px`);
+        assert.ok(homeTrackErr <= 2, `Home detail return trackX drift ${homeTrackErr}px > 2px`);
+
+        // 8B: Two-Stage Back Elevator (content -> active topbar tab keeping scrollTop -> Down returns to exact card & scrollTop)
+        const elevatorRes = await cdp.evalJson(`(async () => {
+            const fireKey = (code) => {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: code, which: code, bubbles: true, cancelable: true }));
+            };
+            fireKey(10009); // Stage 1: lift to #topbar active tab
+            window.WHTVNav.flushPendingFrame();
+            await new Promise(r => setTimeout(r, 80));
+            const topEl = window.WHTVNav.getCurrent();
+            const topbarOk = !!(topEl && topEl.closest('#topbar') && topEl.classList.contains('active'));
+            const scrollAtTopbar = window.WHTVNav.getScrollTop(document.getElementById('app-main'));
+
+            fireKey(40); // Down: instant return to remembered card & scroll
+            window.WHTVNav.flushPendingFrame();
+            await new Promise(r => setTimeout(r, 120));
+            const backEl = window.WHTVNav.getCurrent();
+            const backKey = backEl ? (backEl.getAttribute('data-item-key') || '') : '';
+            const scrollAfterDown = window.WHTVNav.getScrollTop(document.getElementById('app-main'));
+            return { topbarOk, scrollAtTopbar, backKey, scrollAfterDown };
+        })()`);
+        assert.strictEqual(elevatorRes.topbarOk, true, 'Back from deep home card must lift focus to active #topbar tab');
+        assert.ok(Math.abs(elevatorRes.scrollAtTopbar - memHomeSetup.scrollTop) <= 2, `Elevator lift reset scrollTop! before=${memHomeSetup.scrollTop}, atTopbar=${elevatorRes.scrollAtTopbar}`);
+        assert.strictEqual(elevatorRes.backKey, memHomeSetup.itemKey, 'Pressing Down from topbar must return to original card');
+        assert.ok(Math.abs(elevatorRes.scrollAfterDown - memHomeSetup.scrollTop) <= 2, `Pressing Down scrollTop drift > 2px (${elevatorRes.scrollAfterDown} vs ${memHomeSetup.scrollTop})`);
+
+        // 8C: Browse deep grid Detail round-trip
+        await cdp.evalJson(`(() => { document.querySelector('.nav-btn[data-view="browse"]').click(); return true; })()`);
+        await waitUntil(async () => await cdp.evalJson(`document.querySelectorAll('#browse-grid .poster-card').length >= 12`), 10000);
+        const browseSetup = await cdp.evalJson(`(async () => {
+            const cards = document.querySelectorAll('#browse-grid .poster-card');
+            const idx = Math.min(cards.length - 1, Math.max(12, cards.length - 6));
+            const target = cards[idx];
+            window.WHTVNav.setFocus(target, true);
+            window.WHTVNav.flushPendingFrame();
+            await new Promise(r => setTimeout(r, 120));
+            return {
+                idx,
+                itemKey: target.getAttribute('data-item-key') || '',
+                scrollTop: window.WHTVNav.getScrollTop(document.getElementById('app-main'))
+            };
+        })()`);
+        await cdp.evalJson(`(() => { window.WHTVNav.getCurrent().click(); return true; })()`);
+        await waitUntil(async () => await cdp.evalJson(`document.getElementById('detail-modal').style.display !== 'none'`), 5000);
+        await sleep(200);
+        await cdp.evalJson(`(() => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+            return true;
+        })()`);
+        await sleep(250);
+        const browseAfter = await cdp.evalJson(`({
+            itemKey: window.WHTVNav.getCurrent()?.getAttribute('data-item-key') || '',
+            scrollTop: window.WHTVNav.getScrollTop(document.getElementById('app-main'))
+        })`);
+        const browseScrollErr = Math.abs(browseAfter.scrollTop - browseSetup.scrollTop);
+        assert.strictEqual(browseAfter.itemKey, browseSetup.itemKey, 'Browse detail return did not restore exact card!');
+        assert.ok(browseScrollErr <= 2, `Browse detail return scrollTop drift ${browseScrollErr}px > 2px`);
+        console.log(`  [PASS 8] 實機記憶點與兩段式電梯驗證成功: 首頁第${memHomeSetup.rowIdx + 1}排第${memHomeSetup.cardIdx + 1}張「${memHomeSetup.title}」scroll誤差=${homeScrollErr}px / trackX誤差=${homeTrackErr}px | 電梯升降誤差=${Math.abs(elevatorRes.scrollAfterDown - memHomeSetup.scrollTop)}px | 片庫網格scroll誤差=${browseScrollErr}px`);
+
+        // -------------------------------------------------------------------
+        // STEP 9: Live Topbar Zero-Confirm Sweep & Anti-Keyboard-Hijack
+        // -------------------------------------------------------------------
+        const sweepRes = await cdp.evalJson(`(async () => {
+            const homeBtn = document.querySelector('#topbar .nav-btn[data-view="home"]');
+            homeBtn.click();
+            window.WHTVNav.setFocus(homeBtn, false);
+            window.WHTVNav.flushPendingFrame();
+            await new Promise(r => setTimeout(r, 80));
+
+            const expected = ['browse', 'search', 'history', 'status'];
+            const steps = [];
+            let searchInputHijacked = false;
+            for (const v of expected) {
+                document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 39, which: 39, bubbles: true, cancelable: true }));
+                window.WHTVNav.flushPendingFrame();
+                await new Promise(r => setTimeout(r, 50));
+                const activeEl = document.querySelector('.view.active');
+                const activeId = activeEl ? activeEl.id : '';
+                if (v === 'search' && document.activeElement && document.activeElement.id === 'search-input') {
+                    searchInputHijacked = true;
+                }
+                steps.push({ expected: v, actual: activeId, ok: activeId === 'view-' + v });
+            }
+            return { steps, searchInputHijacked };
+        })()`);
+        assert.strictEqual(sweepRes.searchInputHijacked, false, 'Topbar sweep hijacked keyboard focus onto #search-input!');
+        sweepRes.steps.forEach((st) => {
+            assert.strictEqual(st.ok, true, `Zero-confirm sweep failed: expected view-${st.expected}, got ${st.actual}`);
+        });
+        console.log(`  [PASS 9] 實機頂部工具列零確認橫掃成功: ${sweepRes.steps.map(s => s.expected).join(' → ')} (0次確認鍵 / 防搜尋鍵盤劫持=true)`);
+
+        // -------------------------------------------------------------------
+        // STEP 10: Live Image Window Pool & Playback Deep-Sleep Firewall
+        // -------------------------------------------------------------------
+        await cdp.evalJson(`(() => {
+            document.querySelector('.nav-btn[data-view="home"]').click();
+            window.WHTVNav.setScrollTop(document.getElementById('app-main'), 0);
+            window.WHTVNav.flushPendingFrame();
+            return true;
+        })()`);
+        await sleep(300);
+
+        const imgStatsHome = await cdp.evalJson(`({
+            loaded: window.WHTVAppDebug.getLoadedImageCount(),
+            total: window.WHTVAppDebug.getTotalImageCount(),
+            sleeping: window.WHTVAppDebug.isPlayerSleeping(),
+            heapMB: (performance && performance.memory) ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null
+        })`);
+        assert.ok(imgStatsHome.total > 0 && imgStatsHome.loaded > 0 && imgStatsHome.loaded < imgStatsHome.total,
+            `Expected windowed poster pool (0 < loaded < total), got ${imgStatsHome.loaded}/${imgStatsHome.total}`);
+
+        // Launch playback from a Home card to measure player-sleeping firewall
+        await cdp.evalJson(`(() => {
+            const firstCard = document.querySelector('#home-rows .poster-card');
+            firstCard.click();
+            return true;
+        })()`);
+        await waitUntil(async () => await cdp.evalJson(`document.querySelectorAll('#detail-episodes .ep-btn').length > 0`), 8000);
+        await cdp.evalJson(`(() => { document.querySelector('#detail-episodes .ep-btn').click(); return true; })()`);
+        await sleep(400);
+
+        const imgStatsSleep = await cdp.evalJson(`({
+            loaded: window.WHTVAppDebug.getLoadedImageCount(),
+            total: window.WHTVAppDebug.getTotalImageCount(),
+            sleeping: window.WHTVAppDebug.isPlayerSleeping(),
+            heapMB: (performance && performance.memory) ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null
+        })`);
+        assert.strictEqual(imgStatsSleep.sleeping, true, 'Expected WHTVAppDebug.isPlayerSleeping() === true during playback');
+        assert.strictEqual(imgStatsSleep.loaded, 0, `Expected 0 loaded background images during playback, got ${imgStatsSleep.loaded}`);
+
+        // Exit player & verify wake + image reload
+        await cdp.evalJson(`(() => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+            return true;
+        })()`);
+        await sleep(350);
+        const imgStatsWake = await cdp.evalJson(`({
+            loaded: window.WHTVAppDebug.getLoadedImageCount(),
+            total: window.WHTVAppDebug.getTotalImageCount(),
+            sleeping: window.WHTVAppDebug.isPlayerSleeping(),
+            heapMB: (performance && performance.memory) ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null
+        })`);
+        assert.strictEqual(imgStatsWake.sleeping, false, 'Expected isPlayerSleeping() === false after exiting player');
+        assert.ok(imgStatsWake.loaded > 0, 'Expected visible posters to reload after exiting player');
+        // Close detail modal back to Home
+        await cdp.evalJson(`(() => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, bubbles: true, cancelable: true }));
+            return true;
+        })()`);
+        await sleep(200);
+        const heapInfo = imgStatsHome.heapMB !== null
+            ? ` | Heap: 首頁=${imgStatsHome.heapMB}MB → 播片休眠=${imgStatsSleep.heapMB}MB → 退出=${imgStatsWake.heapMB}MB`
+            : ' | (performance.memory 未提供)';
+        console.log(`  [PASS 10] 實機圖片視窗池與播片深度休眠驗證成功: 首頁=${imgStatsHome.loaded}/${imgStatsHome.total} | 播片休眠=${imgStatsSleep.sleeping} (背景圖=${imgStatsSleep.loaded}) | 退出喚醒=${!imgStatsWake.sleeping} (恢復圖=${imgStatsWake.loaded})${heapInfo}`);
+
+        // -------------------------------------------------------------------
+        // STEP 11: v4 New Sources Pool Diff + Strict-SSL/CORS hls.js Live Check (incl. Non-443 Legacy Candidates) + In-Memory pLoader + Multi-Line Race
+        // -------------------------------------------------------------------
+        console.log('  [PASS 11] 開始實機驗證新片源池、非 443 埠防雷、記憶體 pLoader 與多線競速...');
+        const localSourcesDoc = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'dist', 'sources.json'), 'utf8'));
+        const localSourceIds = localSourcesDoc.sources.map((s) => s.id);
+        const tvPoolInfo = await cdp.evalJson(`(() => {
+            const c = window.WHTVConfig.getSourcesCache();
+            return {
+                updatedAt: c ? (c.updated_at_tw || c.updated_at || '') : '',
+                ids: (c && Array.isArray(c.sources)) ? c.sources.map(s => s.id) : [],
+                sourcesUrl: window.WHTVConfig.getSourcesUrl()
+            };
+        })()`);
+        const onlyInLocal = localSourceIds.filter((id) => !tvPoolInfo.ids.includes(id));
+        const onlyOnTv = tvPoolInfo.ids.filter((id) => !localSourceIds.includes(id));
+        console.log(`           本機 dist/sources.json (${localSourcesDoc.updated_at_tw}, ${localSourceIds.length}站, rejected=${localSourcesDoc.rejected_count}): ${localSourceIds.join(', ')}`);
+        console.log(`           電視目前快取片源池 (${tvPoolInfo.updatedAt || 'N/A'}, ${tvPoolInfo.ids.length}站, URL=${tvPoolInfo.sourcesUrl}): ${tvPoolInfo.ids.join(', ')}`);
+        if (onlyInLocal.length > 0 || onlyOnTv.length > 0) {
+            console.log(`           [差異提示] 尚未 git push 遠端清單，差異 -> 本機新增=[${onlyInLocal.join(', ')}] / 電視舊有=[${onlyOnTv.join(', ')}]`);
+        }
+
+        // 11B: Live hls.js (allowAvPlayFallback: false) + probeStreamLive test on top 3 new sources & 2 non-443 legacy candidates
+        const top3New = ['ffzy2', 'mtzy', 'tyzy'].map((id) => {
+            const found = localSourcesDoc.sources.find((s) => s.id === id);
+            assert.ok(found, `Missing ${id} in local dist/sources.json`);
+            return { id: found.id, name: found.name, api: found.api, isLegacyPort: false };
+        });
+        const legacyNon443 = [
+            { id: 'gszy', name: '光速資源', api: 'https://api.guangsuapi.com/api.php/provide/vod/', isLegacyPort: true },
+            { id: 'sbzy', name: '速播資源', api: 'https://subocaiji.com/api.php/provide/vod/', isLegacyPort: true }
+        ];
+        const allSourceTests = top3New.concat(legacyNon443);
+
+        for (const srcTest of allSourceTests) {
+            let apiInfo = null;
+            try {
+                apiInfo = await cdp.evalJson(`(async (src) => {
+                    try {
+                        const res = await window.WHTVApi.fetchVodList(src, { pg: 1 });
+                        const items = (res && res.items) ? res.items : [];
+                        const first = items.find(it => it.episodes && it.episodes.length > 0 && it.episodes[0].url);
+                        if (!first) return { ok: false, reason: 'no_m3u8_in_page1' };
+                        return { ok: true, title: first.title, url: first.episodes[0].url };
+                    } catch (e) {
+                        return { ok: false, reason: 'api_err: ' + String(e && e.message ? e.message : e) };
+                    }
+                })(${JSON.stringify(srcTest)})`);
+            } catch (e) {
+                apiInfo = { ok: false, reason: 'cdp_api_err: ' + e.message };
+            }
+
+            if (!apiInfo || !apiInfo.ok) {
+                const msg = `           [${srcTest.isLegacyPort ? '非443舊站' : '主力新站'}] ${srcTest.id}(${srcTest.name}) API失敗: ${apiInfo ? apiInfo.reason : 'null'}`;
+                console.log(msg);
+                if (!srcTest.isLegacyPort) {
+                    throw new Error(`Top new source ${srcTest.id} API fetch failed on TV: ${apiInfo ? apiInfo.reason : 'null'}`);
+                }
+                continue;
+            }
+
+            let portInfo = '443';
+            try {
+                const uObj = new URL(apiInfo.url);
+                portInfo = uObj.port || (uObj.protocol === 'https:' ? '443' : '80');
+            } catch (_) {}
+
+            let probeRes = null;
+            try {
+                probeRes = await cdp.evalJson(`(async (url) => {
+                    try {
+                        return await window.WHTVApi.probeStreamLive(url, 4000);
+                    } catch (e) {
+                        return { ok: false, reason: String(e && e.message ? e.message : e) };
+                    }
+                })(${JSON.stringify(apiInfo.url)})`);
+            } catch (e) {
+                probeRes = { ok: false, reason: 'cdp_probe_err: ' + e.message };
+            }
+
+            // Pure hls.js MSE playback test (allowAvPlayFallback: false!)
+            const tHls0 = Date.now();
+            await cdp.evalJson(`((url) => {
+                window.__whtvP11Err = '';
+                window.__whtvP11Ads = null;
+                const pv = document.getElementById('player-view');
+                if (pv) pv.style.display = 'block';
+                document.getElementById('app-main').classList.add('player-sleeping');
+                window.WHTVPlayer.play(url, 0, {
+                    allowAvPlayFallback: false,
+                    onAdsRemoved: function (info) { window.__whtvP11Ads = info; },
+                    onError: function (msg) { window.__whtvP11Err = String(msg || 'error'); }
+                });
+                return true;
+            })(${JSON.stringify(apiInfo.url)})`);
+
+            const hlsState = await waitUntil(async () => {
+                const st = await cdp.evalJson(`(() => {
+                    const v = document.getElementById('html5-player');
+                    const ps = window.WHTVPlayer.getState();
+                    const err = window.__whtvP11Err || '';
+                    const playing = ps.mode === 'mse-hw' && v && !v.paused && v.readyState >= 2 && (v.currentTime > 0.25 || ps.currentMs > 250);
+                    if (err) return { done: true, ok: false, err, mode: ps.mode };
+                    if (playing) return { done: true, ok: true, mode: ps.mode, curSec: v.currentTime, w: v.videoWidth, h: v.videoHeight, ads: window.__whtvP11Ads };
+                    return null;
+                })()`);
+                return (st && st.done) ? st : null;
+            }, 9500, 250);
+
+            const hlsElapsedMs = Date.now() - tHls0;
+            await cdp.evalJson(`(() => {
+                try { window.WHTVPlayer.stop(); } catch (e) {}
+                document.getElementById('app-main').classList.remove('player-sleeping');
+                const pv = document.getElementById('player-view');
+                if (pv) pv.style.display = 'none';
+                return true;
+            })()`);
+            await sleep(150);
+
+            const pSummary = probeRes && probeRes.ok
+                ? `probe=OK(${probeRes.ttfbMs}ms, status=${probeRes.tsStatus}, ads=${probeRes.adSplices})`
+                : `probe=FAIL(${probeRes ? (probeRes.reason || probeRes.status || 'err') : 'null'})`;
+
+            if (hlsState && hlsState.ok) {
+                console.log(`           [${srcTest.isLegacyPort ? '非443舊站' : '主力新站'}] ${srcTest.id}(${srcTest.name}) port=${portInfo} | ${pSummary} | hls.js=OK(${hlsElapsedMs}ms, ${hlsState.w}x${hlsState.h}) | 「${apiInfo.title}」`);
+            } else {
+                const reason = (hlsState && hlsState.err) ? hlsState.err : `timeout(${hlsElapsedMs}ms)`;
+                console.log(`           [${srcTest.isLegacyPort ? '非443舊站' : '主力新站'}] ${srcTest.id}(${srcTest.name}) port=${portInfo} | ${pSummary} | hls.js=FAIL(${reason}) | url=${apiInfo.url}`);
+                if (!srcTest.isLegacyPort) {
+                    throw new Error(`Top new source ${srcTest.id} failed pure hls.js MSE playback on TV: ${reason}`);
+                }
+            }
+        }
+
+        // 11C: In-memory pLoader + 302 responseURL ad-splice stripping benchmark on real TV Chromium
+        const pLoaderRes = await cdp.evalJson(`(() => {
+            const lines = [
+                '#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6',
+                '#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000'
+            ];
+            for (let i = 0; i < 60; i++) {
+                lines.push('#EXTINF:4.0,', 'segA' + (1000 + i) + '.ts');
+            }
+            lines.push(
+                '#EXT-X-DISCONTINUITY', '#EXT-X-KEY:METHOD=NONE',
+                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a1.ts',
+                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a2.ts',
+                '#EXTINF:5.0,', 'https://ad-tv.example.com/adv/a3.ts',
+                '#EXTINF:2.5,', 'https://ad-tv.example.com/adv/a4.ts',
+                '#EXT-X-DISCONTINUITY',
+                '#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000'
+            );
+            for (let j = 0; j < 60; j++) {
+                lines.push('#EXTINF:4.0,', 'segB' + (2000 + j) + '.ts');
+            }
+            lines.push('#EXT-X-ENDLIST');
+            const dirty = lines.join('\\n');
+            const redir = 'https://new-tv-cdn.example.com/2026/ep1/index.m3u8';
+            function MockBase(cfg) { this.cfg = cfg; this.stats = {}; this.context = null; }
+            MockBase.prototype.load = function (ctx, cfg, cbs) {
+                cbs.onSuccess({ url: '', data: dirty }, {}, ctx, { responseURL: redir });
+            };
+            MockBase.prototype.abort = function () {};
+            MockBase.prototype.destroy = function () {};
+            let adEv = null;
+            const Loader = window.WHTVM3u8Cleaner.createHlsPlaylistLoader(MockBase, {
+                onAdsRemoved: function (info) { adEv = info; }
+            });
+            const inst = new Loader({});
+            let out = '';
+            inst.load({ url: 'https://old-tv.example.com/start.m3u8', ad_clean: true }, {}, {
+                onSuccess: function (r) { out = r.data || ''; }
+            });
+            return {
+                hasNewKey: out.includes('URI="https://new-tv-cdn.example.com/2026/ep1/key.key"'),
+                hasNewSegA: out.includes('https://new-tv-cdn.example.com/2026/ep1/segA1000.ts'),
+                hasNewSegB: out.includes('https://new-tv-cdn.example.com/2026/ep1/segB2000.ts'),
+                hasOldUrl: out.includes('old-tv.example.com'),
+                hasAdUrl: out.includes('ad-tv.example.com'),
+                adEv,
+                stats: window.WHTVM3u8Cleaner.getLastCleanStats()
+            };
+        })()`);
+        assert.strictEqual(pLoaderRes.hasNewKey && pLoaderRes.hasNewSegA && pLoaderRes.hasNewSegB, true, 'pLoader failed to resolve relative URLs against post-302 responseURL on TV!');
+        assert.strictEqual(pLoaderRes.hasOldUrl, false, 'pLoader leaked pre-302 URL on TV!');
+        assert.strictEqual(pLoaderRes.hasAdUrl, false, 'pLoader failed to strip ad splice on TV!');
+        assert.ok(pLoaderRes.adEv && pLoaderRes.adEv.removedBlocks === 1 && pLoaderRes.adEv.removedSegments === 4, 'pLoader onAdsRemoved stats mismatch on TV!');
+        assert.ok(pLoaderRes.adEv.scanMs < 5, `TV pLoader scanMs too slow: ${pLoaderRes.adEv.scanMs}ms (must be < 5ms)`);
+        console.log(`           實機 pLoader 記憶體去廣告成功: 302基準補全=true | 拔除=${pLoaderRes.adEv.removedBlocks}段/${pLoaderRes.adEv.removedSegments}片(${pLoaderRes.adEv.removedSec}s) | 耗時=${pLoaderRes.adEv.scanMs}ms (<5ms)`);
+
+        // 11D: Live multi-line racePreflightCandidates on real TV using「慶餘年」
+        const raceSources = localSourcesDoc.sources.slice(0, 5).map((s) => ({
+            id: s.id, name: s.name, api: s.api, ts_ok: s.ts_ok, has_ads: s.has_ads, quality_score: s.quality_score
+        }));
+        const raceTest = await cdp.evalJson(`(async (sources) => {
+            const hits = await window.WHTVApi.searchAllSources(sources, '慶餘年', 5);
+            const agg = window.WHTVAggregator.aggregateVodItems(hits, (sid) => {
+                const f = sources.find(x => x.id === sid);
+                return f ? f.quality_score : 0;
+            }, window.WHTVZhConv);
+            const multi = agg.find(c => Array.isArray(c.groupedSources) && c.groupedSources.length >= 2) || null;
+            if (!multi) return { ok: false, reason: 'no_multi_source_card', hitCount: hits.length, cardCount: agg.length };
+            const t0 = Date.now();
+            const r = await window.WHTVApi.racePreflightCandidates(multi.groupedSources, 0, { maxParallel: 3, timeoutMs: 4000 });
+            const elapsedMs = Date.now() - t0;
+            return {
+                ok: true,
+                title: multi.title,
+                candidateCount: multi.groupedSources.length,
+                candidateIds: multi.groupedSources.slice(0, 3).map(x => x.source_id),
+                elapsedMs,
+                winnerId: r.winner ? r.winner.candidate.source_id : null,
+                winnerProbe: r.winner ? r.winner.probe : null,
+                results: (r.results || []).map(x => ({
+                    id: x.candidate.source_id,
+                    ok: !!(x.probe && x.probe.ok),
+                    aborted: !!(x.probe && x.probe.aborted),
+                    ttfbMs: x.probe ? x.probe.ttfbMs : 0,
+                    adSplices: x.probe ? x.probe.adSplices : 0,
+                    reason: x.probe ? (x.probe.reason || '') : ''
+                }))
+            };
+        })(${JSON.stringify(raceSources)})`);
+        assert.ok(raceTest && raceTest.ok && raceTest.winnerId, `Multi-line racePreflightCandidates failed on TV: ${JSON.stringify(raceTest)}`);
+        const abortedCount = raceTest.results.filter((x) => x.aborted).length;
+        console.log(`           實機多線競速成功: 「${raceTest.title}」候選=[${raceTest.candidateIds.join(', ')}] | 勝出=${raceTest.winnerId} (TTFB=${raceTest.winnerProbe.ttfbMs}ms, ads=${raceTest.winnerProbe.adSplices}, 總耗時=${raceTest.elapsedMs}ms) | 已取消=${abortedCount}/${raceTest.results.length}條`);
+        console.log(`  [PASS 11] 新片源池/實機 hls.js/記憶體 pLoader/多線競速全套驗證完成`);
+
         // Assert zero uncaught JS exceptions throughout entire hardware session
         assert.strictEqual(cdp.exceptions.length, 0, 'Uncaught JS exception on TV: ' + JSON.stringify(cdp.exceptions));
         console.log('  [PASS 6] 全程電視端 JavaScript 零未捕捉例外錯誤 (Runtime exceptions = 0)');
@@ -501,6 +1037,8 @@ async function main() {
                 else localStorage.setItem('whtv_history', b.history);
                 if (b.recent === null) localStorage.removeItem('whtv_recent_searches');
                 else localStorage.setItem('whtv_recent_searches', b.recent);
+                if (b.speedguard === null) localStorage.removeItem('whtv_speedguard');
+                else localStorage.setItem('whtv_speedguard', b.speedguard);
                 document.querySelector('.nav-btn[data-view="home"]').click();
                 window.WHTVNav.setFocus(document.getElementById('hero-play-btn'), false);
             } catch (e) {}

@@ -253,6 +253,514 @@
         });
     }
 
+    function pickBestVariantFallback(masterText, masterUrl) {
+        if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.pickBestVariantFromMaster === 'function') {
+            return window.WHTVM3u8Cleaner.pickBestVariantFromMaster(masterText, masterUrl);
+        }
+        var lines = String(masterText || '').split(/\r?\n/);
+        var bestUrl = '';
+        var bestBw = -1;
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i].trim();
+            if (!ln) continue;
+            if (ln.toUpperCase().indexOf('#EXT-X-STREAM-INF') === 0) {
+                var bwMatch = ln.match(/BANDWIDTH=(\d+)/i);
+                var bw = bwMatch ? parseInt(bwMatch[1], 10) : 0;
+                for (var j = i + 1; j < lines.length; j++) {
+                    var nextLn = lines[j].trim();
+                    if (!nextLn) continue;
+                    if (nextLn.charAt(0) !== '#' && bw >= bestBw) {
+                        bestBw = bw;
+                        bestUrl = resolveSimpleUrl(nextLn, masterUrl);
+                    }
+                    break;
+                }
+            }
+        }
+        return bestUrl;
+    }
+
+    function pickFirstCleanSegFallback(mediaText, baseUrl) {
+        if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.extractFirstCleanSegment === 'function') {
+            return window.WHTVM3u8Cleaner.extractFirstCleanSegment(mediaText, baseUrl);
+        }
+        var lines = String(mediaText || '').split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i].trim();
+            if (ln && ln.charAt(0) !== '#') {
+                return resolveSimpleUrl(ln, baseUrl);
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Header-only live stream probe (fetches M3U8 + 1-hop Master->Variant, cleans ads in memory,
+     * then sends Range: bytes=0-1023 on the first clean .ts and aborts IMMEDIATELY on readyState>=2).
+     * Never downloads the full .ts segment!
+     */
+    function probeStreamLive(url, timeoutMs, signal) {
+        var budgetMs = Math.max(400, timeoutMs || 2200);
+        var t0 = Date.now();
+
+        return new Promise(function (resolve) {
+            if (!url || (signal && signal.aborted)) {
+                resolve({ ok: false, aborted: true, corsOk: false, ttfbMs: 0, adSplices: 0, removedSec: 0, finalUrl: url || '', reason: 'aborted' });
+                return;
+            }
+
+            var settled = false;
+            var activeXhr = null;
+            var currentUrl = url;
+            var adSplices = 0;
+            var removedSec = 0;
+
+            function onAbort() {
+                if (settled) return;
+                var xhrToKill = activeXhr;
+                finish({
+                    ok: false,
+                    aborted: true,
+                    corsOk: false,
+                    definiteDead: false,
+                    ttfbMs: Date.now() - t0,
+                    adSplices: adSplices,
+                    removedSec: removedSec,
+                    finalUrl: currentUrl,
+                    reason: 'aborted'
+                });
+                if (xhrToKill) {
+                    try { xhrToKill.abort(); } catch (e) {}
+                }
+            }
+
+            function finish(result) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                activeXhr = null;
+                if (signal && typeof signal.removeEventListener === 'function') {
+                    try { signal.removeEventListener('abort', onAbort); } catch (e) {}
+                }
+                resolve(result);
+            }
+
+            var timer = setTimeout(function () {
+                if (settled) return;
+                var xhrToKill = activeXhr;
+                // Settle FIRST before abort() to prevent Chromium synchronous readyState=4 status=0 re-entrancy!
+                finish({
+                    ok: false,
+                    timedOut: true,
+                    corsOk: false,
+                    definiteDead: false,
+                    ttfbMs: Date.now() - t0,
+                    adSplices: adSplices,
+                    removedSec: removedSec,
+                    finalUrl: currentUrl,
+                    reason: '活體預檢逾時 (' + budgetMs + 'ms)'
+                });
+                if (xhrToKill) {
+                    try { xhrToKill.abort(); } catch (e) {}
+                }
+            }, budgetMs);
+
+            if (signal && typeof signal.addEventListener === 'function') {
+                signal.addEventListener('abort', onAbort);
+            }
+
+            function probeFirstSegment(segUrl, finalUrl) {
+                if (settled) return;
+                var tsXhr = new XMLHttpRequest();
+                activeXhr = tsXhr;
+
+                tsXhr.onreadystatechange = function () {
+                    if (settled) return;
+                    if (tsXhr.readyState >= 2) {
+                        var st = tsXhr.status;
+                        if (st === 200 || st === 206) {
+                            // CRITICAL: Settle FIRST then abort immediately so ZERO full .ts body is downloaded!
+                            finish({
+                                ok: true,
+                                corsOk: true,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: adSplices,
+                                removedSec: removedSec,
+                                finalUrl: finalUrl,
+                                tsStatus: st
+                            });
+                            try { tsXhr.abort(); } catch (e) {}
+                            return;
+                        }
+                        if (st >= 400) {
+                            finish({
+                                ok: false,
+                                definiteDead: true,
+                                corsOk: false,
+                                status: st,
+                                tsStatus: st,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: adSplices,
+                                removedSec: removedSec,
+                                finalUrl: finalUrl,
+                                reason: 'TS HTTP ' + st
+                            });
+                            try { tsXhr.abort(); } catch (e) {}
+                            return;
+                        }
+                    }
+                    if (tsXhr.readyState === 4 && !settled) {
+                        var endSt = tsXhr.status;
+                        if (endSt === 200 || endSt === 206) {
+                            finish({
+                                ok: true,
+                                corsOk: true,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: adSplices,
+                                removedSec: removedSec,
+                                finalUrl: finalUrl,
+                                tsStatus: endSt
+                            });
+                        } else if (endSt >= 400) {
+                            finish({
+                                ok: false,
+                                definiteDead: true,
+                                corsOk: false,
+                                status: endSt,
+                                tsStatus: endSt,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: adSplices,
+                                removedSec: removedSec,
+                                finalUrl: finalUrl,
+                                reason: 'TS HTTP ' + endSt
+                            });
+                        } else {
+                            finish({
+                                ok: false,
+                                networkError: true,
+                                corsOk: false,
+                                status: 0,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: adSplices,
+                                removedSec: removedSec,
+                                finalUrl: finalUrl,
+                                reason: 'TS CORS或網路錯誤'
+                            });
+                        }
+                    }
+                };
+
+                tsXhr.onerror = function () {
+                    if (settled) return;
+                    finish({
+                        ok: false,
+                        networkError: true,
+                        corsOk: false,
+                        status: 0,
+                        ttfbMs: Date.now() - t0,
+                        adSplices: adSplices,
+                        removedSec: removedSec,
+                        finalUrl: finalUrl,
+                        reason: 'TS 網路連線失敗'
+                    });
+                };
+
+                try {
+                    tsXhr.open('GET', segUrl, true);
+                    try { tsXhr.setRequestHeader('Range', 'bytes=0-1023'); } catch (e) {}
+                    tsXhr.send();
+                } catch (err) {
+                    finish({
+                        ok: false,
+                        networkError: true,
+                        corsOk: false,
+                        status: 0,
+                        ttfbMs: Date.now() - t0,
+                        adSplices: adSplices,
+                        removedSec: removedSec,
+                        finalUrl: finalUrl,
+                        reason: String(err)
+                    });
+                }
+            }
+
+            function fetchManifest(reqUrl, depth) {
+                if (settled) return;
+                currentUrl = reqUrl;
+                var xhr = new XMLHttpRequest();
+                activeXhr = xhr;
+
+                xhr.onreadystatechange = function () {
+                    if (settled) return;
+                    if (xhr.readyState >= 2 && xhr.status >= 400) {
+                        var badStatus = xhr.status;
+                        finish({
+                            ok: false,
+                            definiteDead: true,
+                            corsOk: false,
+                            status: badStatus,
+                            ttfbMs: Date.now() - t0,
+                            adSplices: 0,
+                            removedSec: 0,
+                            finalUrl: xhr.responseURL || reqUrl,
+                            reason: 'HTTP ' + badStatus
+                        });
+                        try { xhr.abort(); } catch (e) {}
+                        return;
+                    }
+                    if (xhr.readyState === 4) {
+                        if (xhr.status >= 200 && xhr.status < 300) {
+                            var finalUrl = xhr.responseURL || reqUrl;
+                            currentUrl = finalUrl;
+                            var body = xhr.responseText || '';
+                            if (body.toUpperCase().indexOf('#EXTM3U') === -1) {
+                                finish({
+                                    ok: false,
+                                    definiteDead: true,
+                                    corsOk: false,
+                                    status: xhr.status,
+                                    ttfbMs: Date.now() - t0,
+                                    adSplices: 0,
+                                    removedSec: 0,
+                                    finalUrl: finalUrl,
+                                    reason: '非有效 M3U8 清單'
+                                });
+                                return;
+                            }
+                            if (depth < 1 && /#EXT-X-STREAM-INF/i.test(body)) {
+                                var variantUrl = pickBestVariantFallback(body, finalUrl);
+                                var remainMs = budgetMs - (Date.now() - t0);
+                                if (variantUrl && remainMs >= 250) {
+                                    fetchManifest(variantUrl, depth + 1);
+                                    return;
+                                }
+                                if (!variantUrl) {
+                                    finish({
+                                        ok: false,
+                                        definiteDead: true,
+                                        corsOk: false,
+                                        status: xhr.status,
+                                        ttfbMs: Date.now() - t0,
+                                        adSplices: 0,
+                                        removedSec: 0,
+                                        finalUrl: finalUrl,
+                                        reason: 'Master 清單無有效子流'
+                                    });
+                                    return;
+                                }
+                                finish({
+                                    ok: false,
+                                    timedOut: true,
+                                    corsOk: false,
+                                    ttfbMs: Date.now() - t0,
+                                    adSplices: 0,
+                                    removedSec: 0,
+                                    finalUrl: finalUrl,
+                                    reason: '活體預檢預算不足'
+                                });
+                                return;
+                            }
+
+                            var cleanedText = body;
+                            if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.cleanM3u8Manifest === 'function') {
+                                var cRes = window.WHTVM3u8Cleaner.cleanM3u8Manifest(body, finalUrl);
+                                if (cRes && cRes.ok) {
+                                    adSplices = cRes.removedBlocks || 0;
+                                    removedSec = cRes.removedSec || 0;
+                                    if (cRes.cleanedText) cleanedText = cRes.cleanedText;
+                                }
+                            }
+                            var firstSegUrl = pickFirstCleanSegFallback(cleanedText, finalUrl);
+                            if (!firstSegUrl) {
+                                finish({
+                                    ok: false,
+                                    definiteDead: true,
+                                    corsOk: false,
+                                    status: xhr.status,
+                                    ttfbMs: Date.now() - t0,
+                                    adSplices: adSplices,
+                                    removedSec: removedSec,
+                                    finalUrl: finalUrl,
+                                    reason: '清單無有效切片'
+                                });
+                                return;
+                            }
+                            probeFirstSegment(firstSegUrl, finalUrl);
+                        } else if (xhr.status >= 400) {
+                            finish({
+                                ok: false,
+                                definiteDead: true,
+                                corsOk: false,
+                                status: xhr.status,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: 0,
+                                removedSec: 0,
+                                finalUrl: xhr.responseURL || reqUrl,
+                                reason: 'HTTP ' + xhr.status
+                            });
+                        } else {
+                            finish({
+                                ok: false,
+                                networkError: true,
+                                corsOk: false,
+                                status: 0,
+                                ttfbMs: Date.now() - t0,
+                                adSplices: 0,
+                                removedSec: 0,
+                                finalUrl: reqUrl,
+                                reason: 'M3U8 CORS或網路錯誤'
+                            });
+                        }
+                    }
+                };
+
+                xhr.onerror = function () {
+                    if (settled) return;
+                    finish({
+                        ok: false,
+                        networkError: true,
+                        corsOk: false,
+                        status: 0,
+                        ttfbMs: Date.now() - t0,
+                        adSplices: 0,
+                        removedSec: 0,
+                        finalUrl: reqUrl,
+                        reason: 'M3U8 網路連線失敗'
+                    });
+                };
+
+                try {
+                    xhr.open('GET', reqUrl, true);
+                    xhr.send();
+                } catch (err) {
+                    finish({
+                        ok: false,
+                        networkError: true,
+                        corsOk: false,
+                        status: 0,
+                        ttfbMs: Date.now() - t0,
+                        adSplices: 0,
+                        removedSec: 0,
+                        finalUrl: reqUrl,
+                        reason: String(err)
+                    });
+                }
+            }
+
+            fetchManifest(url, 0);
+        });
+    }
+
+    /**
+     * Race up to maxParallel candidate sources concurrently using probeStreamLive.
+     * - Immediately declares a winner and aborts remaining probes once ANY line returns ok:true && adSplices===0.
+     * - Otherwise selects the ok:true line with fewest adSplices and lowest ttfbMs.
+     */
+    function racePreflightCandidates(candidates, epIdx, opts) {
+        opts = opts || {};
+        var maxParallel = opts.maxParallel || 3;
+        var timeoutMs = opts.timeoutMs || 2200;
+        var externalSignal = opts.signal;
+        var targetEp = (typeof epIdx === 'number' && epIdx >= 0) ? epIdx : 0;
+
+        var list = Array.isArray(candidates) ? candidates : [];
+        var picks = [];
+        for (var i = 0; i < list.length && picks.length < maxParallel; i++) {
+            var cand = list[i];
+            if (!cand || !Array.isArray(cand.episodes)) continue;
+            var ep = cand.episodes[targetEp];
+            if (ep && ep.url) {
+                picks.push({ candidate: cand, index: i, url: ep.url });
+            }
+        }
+        if (!picks.length) {
+            return Promise.resolve({ winner: null, results: [] });
+        }
+        if (externalSignal && externalSignal.aborted) {
+            return Promise.resolve({ winner: null, results: [], aborted: true });
+        }
+
+        var raceCtrl = createAbortController();
+        var settled = false;
+        var finishedCount = 0;
+        var results = new Array(picks.length);
+
+        return new Promise(function (resolve) {
+            function cleanupExtListener() {
+                if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+                    try { externalSignal.removeEventListener('abort', onExternalAbort); } catch (e) {}
+                }
+            }
+
+            function collectResults() {
+                var out = [];
+                for (var r = 0; r < results.length; r++) {
+                    if (results[r]) out.push(results[r]);
+                }
+                return out;
+            }
+
+            function settleRace(payload) {
+                if (settled) return;
+                settled = true;
+                cleanupExtListener();
+                resolve(payload);
+            }
+
+            function onExternalAbort() {
+                if (settled) return;
+                raceCtrl.abort();
+                settleRace({ winner: null, results: collectResults(), aborted: true });
+            }
+
+            if (externalSignal && typeof externalSignal.addEventListener === 'function') {
+                externalSignal.addEventListener('abort', onExternalAbort);
+            }
+
+            picks.forEach(function (pick, slotIdx) {
+                probeStreamLive(pick.url, timeoutMs, raceCtrl.signal).then(function (probeRes) {
+                    var entry = {
+                        candidate: pick.candidate,
+                        index: pick.index,
+                        url: pick.url,
+                        probe: probeRes
+                    };
+                    results[slotIdx] = entry;
+                    finishedCount++;
+
+                    if (settled) return;
+
+                    if (probeRes && probeRes.ok === true && (probeRes.adSplices || 0) === 0) {
+                        settleRace({
+                            winner: { candidate: pick.candidate, probe: probeRes },
+                            results: collectResults()
+                        });
+                        raceCtrl.abort();
+                        return;
+                    }
+
+                    if (finishedCount >= picks.length) {
+                        var okList = collectResults().filter(function (x) {
+                            return x.probe && x.probe.ok === true;
+                        });
+                        okList.sort(function (a, b) {
+                            var adDiff = (a.probe.adSplices || 0) - (b.probe.adSplices || 0);
+                            if (adDiff !== 0) return adDiff;
+                            return (a.probe.ttfbMs || 99999) - (b.probe.ttfbMs || 99999);
+                        });
+                        var winner = okList.length > 0
+                            ? { candidate: okList[0].candidate, probe: okList[0].probe }
+                            : null;
+                        settleRace({
+                            winner: winner,
+                            results: collectResults()
+                        });
+                    }
+                });
+            });
+        });
+    }
+
     function appendQuery(baseUrl, params) {
         var qs = [];
         Object.keys(params).forEach(function (k) {
@@ -332,7 +840,7 @@
             pg: opts.pg || 1,
             t: opts.t || ''
         });
-        return fetchJson(url, 8000).then(function (data) {
+        return fetchJson(url, 8000, opts.signal).then(function (data) {
             var list = Array.isArray(data.list) ? data.list : [];
             var items = [];
             for (var i = 0; i < list.length; i++) {
@@ -454,6 +962,8 @@
         fetchRawText: fetchRawText,
         fetchJson: fetchJson,
         preflightM3u8: preflightM3u8,
+        probeStreamLive: probeStreamLive,
+        racePreflightCandidates: racePreflightCandidates,
         createAbortController: createAbortController,
         parseM3u8Episodes: parseM3u8Episodes,
         fetchVodList: fetchVodList,

@@ -42,16 +42,32 @@ button, input {
     outline: none;
 }
 
-/* Lightweight Focus Ring — zero animated box-shadow blur for smooth TV 60fps */
+/* GPU-Composited Focus Ring — zero repaint, zero static will-change (DU7700 safe) */
 .focusable {
+    position: relative;
     transition: transform 0.08s ease-out;
 }
 
+.focusable::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 3px solid var(--accent);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.07s ease-out;
+    z-index: 6;
+}
+
 .focusable.focused {
-    transform: scale(1.04);
-    border-color: var(--accent) !important;
-    box-shadow: 0 0 0 3px var(--accent);
+    transform: translate3d(0, 0, 0) scale(1.035);
     z-index: 20;
+    will-change: transform;
+}
+
+.focusable.focused::after {
+    opacity: 1;
 }
 
 /* Dedicated Non-Overlapping Top Navigation Band */
@@ -152,6 +168,11 @@ button, input {
 
 .app-main::-webkit-scrollbar {
     display: none;
+}
+
+/* Deep-sleep background DOM while fullscreen player is active */
+#app-main.player-sleeping {
+    display: none !important;
 }
 
 .view {
@@ -412,15 +433,30 @@ button, input {
 }
 
 .poster-row {
-    display: flex;
-    gap: 20px;
-    overflow-x: auto;
-    padding: 8px 8px 14px 8px;
-    margin: -8px -8px -14px -8px;
+    position: relative;
+    overflow: hidden;
+    padding: 12px 10px 18px 10px;
+    margin: -12px -10px -18px -10px;
+    contain: layout style paint;
 }
 
-.poster-row::-webkit-scrollbar {
-    display: none;
+.poster-row-track {
+    display: flex;
+    gap: 20px;
+    transform: translate3d(0, 0, 0);
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.poster-row-track.is-translating {
+    will-change: transform;
+}
+
+body.nav-rapid .poster-row-track {
+    transition: transform 75ms linear;
+}
+
+.poster-row-track.no-anim {
+    transition: none !important;
 }
 
 .poster-grid {
@@ -482,6 +518,12 @@ button, input {
     height: 100%;
     object-fit: cover;
     display: block;
+    opacity: 0;
+    transition: opacity 0.14s ease-out;
+}
+
+.poster-img.img-loaded {
+    opacity: 1;
 }
 
 .poster-overlay-bottom {
@@ -692,6 +734,11 @@ button, input {
 
 .search-input::placeholder {
     color: #64748b;
+}
+
+/* Replaced <input> elements cannot render ::after pseudo-elements */
+.search-input.focused {
+    border-color: var(--accent);
 }
 
 .chip-section {

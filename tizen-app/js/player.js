@@ -78,13 +78,15 @@
         state.pendingCoalescedTarget = false;
     }
 
-    function startWatchdog() {
+    function startWatchdog(ms) {
         clearWatchdog();
+        var timeoutMs = (typeof ms === 'number' && ms > 0) ? ms : 4500;
+        var labelSec = Math.round(timeoutMs / 100) / 10;
         state.watchdog = setTimeout(function () {
             if (state.callbacks.onError) {
-                state.callbacks.onError('連線逾時（9秒）');
+                state.callbacks.onError('連線逾時（' + labelSec + '秒）');
             }
-        }, 9000);
+        }, timeoutMs);
     }
 
     function destroyHlsInstance() {
@@ -432,7 +434,7 @@
 
         var directStartSec = (resumeSec && resumeSec > 5) ? Math.floor(resumeSec) : -1;
 
-        var hls = new window.Hls({
+        var hlsConfig = {
             // Infuse-style Read-Ahead Memory Cache:
             // - maxBufferLength: 30s baseline floor (never overrides the 90MB byte cap on high-bitrate 5.8Mbps streams)
             // - maxMaxBufferLength: 240s (4-min ceiling reached automatically on typical 2.5-3.0Mbps 1080P streams via realBitrate)
@@ -446,13 +448,29 @@
             startLevel: -1,
             capLevelToPlayerSize: false,
             enableWorker: true,
-            manifestLoadingTimeOut: 6500,
-            manifestLoadingMaxRetry: 1,
-            levelLoadingTimeOut: 6500,
-            levelLoadingMaxRetry: 1,
-            fragLoadingTimeOut: 10000,
-            fragLoadingMaxRetry: 2
-        });
+            manifestLoadingTimeOut: 4000,
+            manifestLoadingMaxRetry: 0,
+            levelLoadingTimeOut: 4000,
+            levelLoadingMaxRetry: 0,
+            fragLoadingTimeOut: 8000,
+            fragLoadingMaxRetry: 1
+        };
+        if (window.WHTVM3u8Cleaner &&
+            typeof window.WHTVM3u8Cleaner.createHlsPlaylistLoader === 'function' &&
+            window.Hls.DefaultConfig &&
+            window.Hls.DefaultConfig.loader) {
+            hlsConfig.pLoader = window.WHTVM3u8Cleaner.createHlsPlaylistLoader(
+                window.Hls.DefaultConfig.loader,
+                {
+                    onAdsRemoved: function (info) {
+                        if (token === state.playToken && state.callbacks.onAdsRemoved) {
+                            state.callbacks.onAdsRemoved(info);
+                        }
+                    }
+                }
+            );
+        }
+        var hls = new window.Hls(hlsConfig);
         state.hls = hls;
 
         hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
@@ -485,14 +503,14 @@
                 } catch (eRec) {}
             }
 
-            // Non-CORS CDN (e.g. 虎牙/極速) or unsupported codec -> instant <50ms hardware handoff to Samsung AVPlay!
-            if (hasAVPlay()) {
+            // Non-CORS CDN (e.g. 虎牙/極速) or unsupported codec -> only fall back to AVPlay if no other CORS candidate exists
+            if (state.callbacks.allowAvPlayFallback !== false && hasAVPlay()) {
                 var keepSec = Math.floor((state.lastKnownMs || state.currentMs || 0) / 1000);
                 if (keepSec > 5 && state.pendingResumeMs <= 5000) {
                     state.pendingResumeMs = keepSec * 1000;
                     state.pendingIsIntroSkip = false;
                 }
-                startWatchdog();
+                startWatchdog(4500);
                 startAvPlayEngine(url, token);
                 return;
             }
@@ -535,18 +553,21 @@
         state.ignoreTimeUntil = (resumeSec && resumeSec > 5) ? (Date.now() + 1500) : 0;
 
         if (state.callbacks.onBufferingStart) state.callbacks.onBufferingStart();
-        startWatchdog();
 
         // Primary on Tizen 9.0 (Chromium 120 Hardware VPU + 4-min RAM Read-Ahead Cache), with automatic AVPlay fallback
         if (hasMseHls()) {
+            startWatchdog(5500);
             startMseHardwareEngine(url, resumeSec, token);
             return;
         }
 
         if (hasAVPlay()) {
+            startWatchdog(4500);
             startAvPlayEngine(url, token);
             return;
         }
+
+        startWatchdog(5500);
 
         // Plain HTML5 fallback
         var avObj = document.getElementById('av-player');
@@ -781,9 +802,6 @@
         if (hasAVPlay()) {
             try { window.webapis.avplay.stop(); } catch (e) {}
             try { window.webapis.avplay.close(); } catch (e2) {}
-        }
-        if (window.WHTVM3u8Cleaner && typeof window.WHTVM3u8Cleaner.cleanupTempM3u8 === 'function') {
-            try { window.WHTVM3u8Cleaner.cleanupTempM3u8(); } catch (e3) {}
         }
         var v = document.getElementById('html5-player');
         if (v) {

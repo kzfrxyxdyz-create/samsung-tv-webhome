@@ -2,7 +2,7 @@
 (function (window) {
     'use strict';
 
-    var CACHE_VERSION = 10;
+    var CACHE_VERSION = 11;
     var REPO_RAW_BASE = 'https://raw.githubusercontent.com/kzfrxyxdyz-create/samsung-tv-webhome/main/dist';
     var DEFAULT_SOURCES_URL = REPO_RAW_BASE + '/sources.json';
     var DEFAULT_HOME_URL = REPO_RAW_BASE + '/home.json';
@@ -230,13 +230,29 @@
         return (map && typeof map === 'object') ? map : {};
     }
 
+    function createDefaultSpeedGuardEntry() {
+        return {
+            ewmaMs: 0,
+            successes: 0,
+            failures: 0,
+            adHits: 0,
+            adSecTotal: 0,
+            preflightFails: 0,
+            corsBlocked: false,
+            cooldownUntil: 0,
+            lastUpdated: 0
+        };
+    }
+
     function recordSourceSuccess(sourceId, startupMs) {
         if (!sourceId) return;
         var map = getSpeedGuardMap();
-        var cur = map[sourceId] || { ewmaMs: 0, successes: 0, failures: 0, cooldownUntil: 0, lastUpdated: 0 };
+        var cur = map[sourceId] || createDefaultSpeedGuardEntry();
         var sample = Math.max(50, Math.min(20000, Math.round(startupMs || 500)));
         cur.ewmaMs = cur.ewmaMs > 0 ? Math.round(cur.ewmaMs * 0.65 + sample * 0.35) : sample;
         cur.successes = (cur.successes || 0) + 1;
+        cur.preflightFails = 0;
+        cur.corsBlocked = false;
         cur.cooldownUntil = 0;
         cur.lastUpdated = Date.now();
         map[sourceId] = cur;
@@ -246,10 +262,37 @@
     function recordSourceFailure(sourceId) {
         if (!sourceId) return;
         var map = getSpeedGuardMap();
-        var cur = map[sourceId] || { ewmaMs: 0, successes: 0, failures: 0, cooldownUntil: 0, lastUpdated: 0 };
+        var cur = map[sourceId] || createDefaultSpeedGuardEntry();
         cur.failures = (cur.failures || 0) + 1;
         cur.ewmaMs = cur.ewmaMs > 0 ? Math.round(cur.ewmaMs * 1.5) : 5000;
         cur.cooldownUntil = Date.now() + COOLDOWN_MS;
+        cur.lastUpdated = Date.now();
+        map[sourceId] = cur;
+        safeSet(KEYS.SPEEDGUARD, map);
+    }
+
+    function recordSourceAds(sourceId, removedSec) {
+        if (!sourceId) return;
+        var map = getSpeedGuardMap();
+        var cur = map[sourceId] || createDefaultSpeedGuardEntry();
+        cur.adHits = (cur.adHits || 0) + 1;
+        cur.adSecTotal = (cur.adSecTotal || 0) + Math.max(0, Math.round(removedSec || 0));
+        cur.lastUpdated = Date.now();
+        map[sourceId] = cur;
+        safeSet(KEYS.SPEEDGUARD, map);
+    }
+
+    function recordSourcePreflightFail(sourceId, reason) {
+        if (!sourceId) return;
+        var map = getSpeedGuardMap();
+        var cur = map[sourceId] || createDefaultSpeedGuardEntry();
+        cur.preflightFails = (cur.preflightFails || 0) + 1;
+        if (reason === 'cors') {
+            cur.corsBlocked = true;
+        }
+        if (reason === 'dead' || cur.preflightFails >= 2) {
+            cur.cooldownUntil = Date.now() + COOLDOWN_MS;
+        }
         cur.lastUpdated = Date.now();
         map[sourceId] = cur;
         safeSet(KEYS.SPEEDGUARD, map);
@@ -295,6 +338,8 @@
         getSpeedGuardMap: getSpeedGuardMap,
         recordSourceSuccess: recordSourceSuccess,
         recordSourceFailure: recordSourceFailure,
+        recordSourceAds: recordSourceAds,
+        recordSourcePreflightFail: recordSourcePreflightFail,
         getCooldownRemainMin: getCooldownRemainMin,
         clearSpeedGuard: clearSpeedGuard
     };

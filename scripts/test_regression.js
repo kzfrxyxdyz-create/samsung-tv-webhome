@@ -894,6 +894,1532 @@ runTest('v3.1 Preflight: 1.5s preflightM3u8 catches HTTP 404, soft-404 HTML, dea
     ]);
 });
 
+// ---------------------------------------------------------------------------
+// Shared Lightweight DOM Harness for v4 Spatial-Nav & App Behavioral Tests (Tests 14-17, 18B)
+// ---------------------------------------------------------------------------
+function createMiniDomEnv(opts) {
+    opts = opts || {};
+    var now = 10000;
+    var nextTimerId = 1;
+    var timers = {};
+    var nextRafId = 1;
+    var rafQueue = [];
+    var rafFlushCount = 0;
+    var docListeners = {};
+    var ids = {};
+    var elementsByTag = [];
+    var dynamicSectionTopFn = null;
+
+    function createClassList(el) {
+        function getList() {
+            return el._className ? el._className.split(/\s+/).filter(Boolean) : [];
+        }
+        function setList(arr) {
+            el._className = arr.join(' ');
+        }
+        return {
+            add: function () {
+                var arr = getList();
+                for (var i = 0; i < arguments.length; i++) {
+                    var c = arguments[i];
+                    if (c && arr.indexOf(c) === -1) arr.push(c);
+                }
+                setList(arr);
+            },
+            remove: function () {
+                var arr = getList();
+                for (var i = 0; i < arguments.length; i++) {
+                    var c = arguments[i];
+                    arr = arr.filter(function (x) { return x !== c; });
+                }
+                setList(arr);
+            },
+            contains: function (c) {
+                return getList().indexOf(c) !== -1;
+            },
+            toggle: function (c, force) {
+                var has = getList().indexOf(c) !== -1;
+                var want = (force === undefined) ? !has : !!force;
+                if (want) this.add(c);
+                else this.remove(c);
+                return want;
+            }
+        };
+    }
+
+    function matchesSingleSelector(el, sel) {
+        sel = sel.trim();
+        if (!sel) return false;
+        // Support compound like .nav-btn.active or button.poster-card or #topbar .nav-btn.active
+        var mId = sel.match(/#([a-zA-Z0-9_-]+)/);
+        if (mId && el.id !== mId[1]) return false;
+        var rest = sel.replace(/#[a-zA-Z0-9_-]+/g, '');
+        var attrRe = /\[([a-zA-Z0-9_-]+)="([^"]*)"\]/g;
+        var am;
+        while ((am = attrRe.exec(rest)) !== null) {
+            if (el.getAttribute(am[1]) !== am[2]) return false;
+        }
+        rest = rest.replace(attrRe, '');
+        var clsRe = /\.([a-zA-Z0-9_-]+)/g;
+        var cm;
+        while ((cm = clsRe.exec(rest)) !== null) {
+            if (!el.classList.contains(cm[1])) return false;
+        }
+        rest = rest.replace(clsRe, '').trim();
+        if (rest && rest !== '*' && el.tagName !== rest.toUpperCase()) return false;
+        return true;
+    }
+
+    function matchesSelectorChain(el, selector) {
+        var parts = selector.trim().split(/\s+/);
+        var cur = el;
+        var idx = parts.length - 1;
+        if (!matchesSingleSelector(cur, parts[idx])) return false;
+        idx--;
+        cur = cur.parentNode;
+        while (idx >= 0) {
+            var found = false;
+            while (cur) {
+                if (matchesSingleSelector(cur, parts[idx])) {
+                    found = true;
+                    cur = cur.parentNode;
+                    break;
+                }
+                cur = cur.parentNode;
+            }
+            if (!found) return false;
+            idx--;
+        }
+        return true;
+    }
+
+    function collectSubtree(root, fn) {
+        var kids = root.childNodes || [];
+        for (var i = 0; i < kids.length; i++) {
+            var ch = kids[i];
+            fn(ch);
+            collectSubtree(ch, fn);
+        }
+    }
+
+    function MiniElement(tagName) {
+        this.tagName = String(tagName || 'DIV').toUpperCase();
+        this._id = '';
+        this._className = '';
+        this.attrs = {};
+        this.dataset = {};
+        this.childNodes = [];
+        this.children = this.childNodes;
+        this.parentNode = null;
+        this.style = {};
+        this.disabled = false;
+        this.value = '';
+        this.textContent = '';
+        this._listeners = {};
+        this._scrollTop = 0;
+        this.scrollHeight = 6000;
+        this.clientHeight = 998;
+        this._offsetTop = 0;
+        this._offsetHeight = 0;
+        this._rect = { left: 0, top: 0, right: 200, bottom: 100, width: 200, height: 100 };
+        this.complete = false;
+        this.naturalWidth = 0;
+        this.decoding = '';
+        this.focusCalls = 0;
+        this.classList = createClassList(this);
+        this._innerHTML = '';
+        elementsByTag.push(this);
+    }
+
+    Object.defineProperty(MiniElement.prototype, 'id', {
+        get: function () { return this._id; },
+        set: function (v) {
+            if (this._id && ids[this._id] === this) delete ids[this._id];
+            this._id = String(v || '');
+            if (this._id) ids[this._id] = this;
+        }
+    });
+    Object.defineProperty(MiniElement.prototype, 'className', {
+        get: function () { return this._className; },
+        set: function (v) { this._className = String(v || ''); }
+    });
+    Object.defineProperty(MiniElement.prototype, 'firstChild', {
+        get: function () { return this.childNodes.length ? this.childNodes[0] : null; }
+    });
+    Object.defineProperty(MiniElement.prototype, 'scrollTop', {
+        get: function () { return this._scrollTop; },
+        set: function (v) { this._scrollTop = Number(v) || 0; }
+    });
+    Object.defineProperty(MiniElement.prototype, 'offsetParent', {
+        get: function () {
+            if (this.style.display === 'none') return null;
+            var p = this.parentNode;
+            while (p) {
+                if (p.style && p.style.display === 'none') return null;
+                if (p.classList && p.classList.contains('view') && !p.classList.contains('active')) return null;
+                if (p.classList && p.classList.contains('player-sleeping')) return null;
+                p = p.parentNode;
+            }
+            return body;
+        }
+    });
+    Object.defineProperty(MiniElement.prototype, 'offsetTop', {
+        get: function () {
+            if (typeof dynamicSectionTopFn === 'function') {
+                var dyn = dynamicSectionTopFn(this);
+                if (typeof dyn === 'number') return dyn;
+            }
+            return this._offsetTop;
+        },
+        set: function (v) { this._offsetTop = Number(v) || 0; }
+    });
+    Object.defineProperty(MiniElement.prototype, 'offsetHeight', {
+        get: function () { return this._offsetHeight; },
+        set: function (v) { this._offsetHeight = Number(v) || 0; }
+    });
+    Object.defineProperty(MiniElement.prototype, 'innerHTML', {
+        get: function () { return this._innerHTML; },
+        set: function (v) {
+            this._innerHTML = String(v || '');
+            for (var i = 0; i < this.childNodes.length; i++) {
+                this.childNodes[i].parentNode = null;
+            }
+            this.childNodes.length = 0;
+        }
+    });
+    Object.defineProperty(MiniElement.prototype, 'src', {
+        get: function () { return this.attrs.src || ''; },
+        set: function (v) {
+            this.attrs.src = String(v || '');
+            this.complete = !!this.attrs.src;
+            this.naturalWidth = this.attrs.src ? 300 : 0;
+        }
+    });
+
+    MiniElement.prototype.setAttribute = function (k, v) {
+        var sv = String(v);
+        if (k === 'id') { this.id = sv; return; }
+        if (k === 'class') { this.className = sv; return; }
+        this.attrs[k] = sv;
+        if (k.indexOf('data-') === 0) {
+            var dk = k.slice(5).replace(/-([a-z])/g, function (_, ch) { return ch.toUpperCase(); });
+            this.dataset[dk] = sv;
+        }
+    };
+    MiniElement.prototype.getAttribute = function (k) {
+        if (k === 'id') return this._id || null;
+        if (k === 'class') return this._className || null;
+        return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+    };
+    MiniElement.prototype.removeAttribute = function (k) {
+        delete this.attrs[k];
+        if (k === 'src') {
+            this.complete = false;
+            this.naturalWidth = 0;
+        }
+    };
+    MiniElement.prototype.appendChild = function (ch) {
+        if (!ch) return ch;
+        if (ch.parentNode) ch.parentNode.removeChild(ch);
+        ch.parentNode = this;
+        this.childNodes.push(ch);
+        return ch;
+    };
+    MiniElement.prototype.insertBefore = function (ch, ref) {
+        if (!ch) return ch;
+        if (ch.parentNode) ch.parentNode.removeChild(ch);
+        ch.parentNode = this;
+        var idx = ref ? this.childNodes.indexOf(ref) : -1;
+        if (idx === -1) this.childNodes.push(ch);
+        else this.childNodes.splice(idx, 0, ch);
+        return ch;
+    };
+    MiniElement.prototype.removeChild = function (ch) {
+        var idx = this.childNodes.indexOf(ch);
+        if (idx !== -1) {
+            this.childNodes.splice(idx, 1);
+            ch.parentNode = null;
+        }
+        return ch;
+    };
+    MiniElement.prototype.replaceChild = function (newCh, oldCh) {
+        var idx = this.childNodes.indexOf(oldCh);
+        if (idx !== -1) {
+            if (newCh.parentNode) newCh.parentNode.removeChild(newCh);
+            oldCh.parentNode = null;
+            newCh.parentNode = this;
+            this.childNodes[idx] = newCh;
+        }
+        return oldCh;
+    };
+    MiniElement.prototype.contains = function (other) {
+        var cur = other;
+        while (cur) {
+            if (cur === this) return true;
+            cur = cur.parentNode;
+        }
+        return false;
+    };
+    MiniElement.prototype.closest = function (sel) {
+        var cur = this;
+        while (cur) {
+            if (matchesSingleSelector(cur, sel)) return cur;
+            cur = cur.parentNode;
+        }
+        return null;
+    };
+    MiniElement.prototype.querySelectorAll = function (sel) {
+        var out = [];
+        collectSubtree(this, function (node) {
+            if (matchesSelectorChain(node, sel)) out.push(node);
+        });
+        return out;
+    };
+    MiniElement.prototype.querySelector = function (sel) {
+        var list = this.querySelectorAll(sel);
+        return list.length ? list[0] : null;
+    };
+    MiniElement.prototype.getBoundingClientRect = function () {
+        return this._rect;
+    };
+    MiniElement.prototype.addEventListener = function (ev, fn) {
+        this._listeners[ev] = this._listeners[ev] || [];
+        this._listeners[ev].push(fn);
+    };
+    MiniElement.prototype.dispatchEvent = function (ev) {
+        var list = this._listeners[ev.type] || [];
+        for (var i = 0; i < list.length; i++) list[i].call(this, ev);
+    };
+    MiniElement.prototype.click = function () {
+        if (typeof this.onclick === 'function') this.onclick();
+        this.dispatchEvent({ type: 'click', preventDefault: function () {} });
+    };
+    MiniElement.prototype.focus = function () {
+        this.focusCalls++;
+        doc.activeElement = this;
+    };
+    MiniElement.prototype.blur = function () {
+        if (doc.activeElement === this) doc.activeElement = body;
+    };
+
+    var body = new MiniElement('BODY');
+    var doc = {
+        hidden: false,
+        body: body,
+        activeElement: body,
+        createElement: function (tag) { return new MiniElement(tag); },
+        getElementById: function (id) { return ids[id] || null; },
+        querySelectorAll: function (sel) { return body.querySelectorAll(sel); },
+        querySelector: function (sel) { return body.querySelector(sel); },
+        addEventListener: function (ev, fn) {
+            docListeners[ev] = docListeners[ev] || [];
+            docListeners[ev].push(fn);
+        },
+        dispatchEvent: function (ev) {
+            var list = docListeners[ev.type] || [];
+            for (var i = 0; i < list.length; i++) list[i](ev);
+        }
+    };
+
+    var win = {
+        document: doc,
+        localStorage: makeStorageMock(),
+        performance: { now: function () { return Date.now(); } },
+        addEventListener: function () {},
+        requestAnimationFrame: function (cb) {
+            var id = nextRafId++;
+            rafQueue.push({ id: id, cb: cb });
+            return id;
+        },
+        cancelAnimationFrame: function (id) {
+            rafQueue = rafQueue.filter(function (x) { return x.id !== id; });
+        }
+    };
+
+    function flushRaf() {
+        var batch = rafQueue.slice();
+        rafQueue.length = 0;
+        if (!batch.length) return 0;
+        rafFlushCount++;
+        for (var i = 0; i < batch.length; i++) batch[i].cb(now);
+        return batch.length;
+    }
+
+    function setTimer(fn, ms, isInterval) {
+        var id = nextTimerId++;
+        timers[id] = { fn: fn, due: now + (ms || 0), interval: isInterval ? (ms || 1) : 0 };
+        return id;
+    }
+
+    function advanceTime(deltaMs) {
+        var target = now + deltaMs;
+        var guard = 0;
+        while (guard++ < 500) {
+            var eid = null;
+            var edue = Infinity;
+            Object.keys(timers).forEach(function (id) {
+                if (timers[id].due <= target && timers[id].due < edue) {
+                    edue = timers[id].due;
+                    eid = id;
+                }
+            });
+            if (!eid) break;
+            now = edue;
+            var t = timers[eid];
+            if (t.interval) {
+                t.due = now + t.interval;
+            } else {
+                delete timers[eid];
+            }
+            t.fn();
+        }
+        now = target;
+    }
+
+    function fireKey(code, repeat) {
+        var ev = {
+            type: 'keydown',
+            keyCode: code,
+            which: code,
+            repeat: !!repeat,
+            preventDefault: function () {}
+        };
+        doc.dispatchEvent(ev);
+    }
+
+    function makeNode(tag, id, cls, parent) {
+        var el = new MiniElement(tag);
+        if (id) el.id = id;
+        if (cls) el.className = cls;
+        if (parent) parent.appendChild(el);
+        return el;
+    }
+
+    function buildAppSkeleton() {
+        var topbar = makeNode('header', 'topbar', 'topbar', body);
+        ['home', 'browse', 'search', 'history', 'status'].forEach(function (v, idx) {
+            var btn = makeNode('button', 'nav-' + v, 'nav-btn focusable' + (idx === 0 ? ' active' : ''), topbar);
+            btn.setAttribute('data-view', v);
+            btn.textContent = v;
+        });
+        makeNode('span', 'feed-status-dot', 'status-dot', topbar);
+        makeNode('span', 'feed-badge-text', '', topbar);
+
+        var main = makeNode('main', 'app-main', 'app-main', body);
+        main.scrollHeight = 8000;
+        main.clientHeight = 998;
+
+        // Home view
+        var vHome = makeNode('section', 'view-home', 'view active', main);
+        var hero = makeNode('div', 'hero-banner', 'hero-banner', vHome);
+        hero.offsetTop = 0;
+        hero.offsetHeight = 580;
+        makeNode('div', 'hero-greeting', '', hero);
+        makeNode('h1', 'hero-title', '', hero);
+        makeNode('div', 'hero-meta', '', hero);
+        makeNode('p', 'hero-blurb', '', hero);
+        makeNode('img', 'hero-art-img', '', hero);
+        makeNode('div', 'hero-dots', '', hero);
+        makeNode('button', 'hero-play-btn', 'btn-hero-white focusable', hero);
+        makeNode('button', 'hero-detail-btn', 'btn-hero-ghost focusable', hero);
+        makeNode('button', 'hero-prev-btn', 'btn-hero-icon focusable', hero);
+        makeNode('button', 'hero-next-btn', 'btn-hero-icon focusable', hero);
+        makeNode('button', 'hero-pause-btn', 'btn-hero-pause focusable', hero);
+        makeNode('div', 'home-rows', '', vHome);
+
+        // Browse view
+        var vBrowse = makeNode('section', 'view-browse', 'view', main);
+        var fm = makeNode('div', 'filter-matrix', 'filter-matrix', vBrowse);
+        ['filter-type', 'filter-region', 'filter-genre', 'filter-year', 'filter-source'].forEach(function (fid, idx) {
+            var row = makeNode('div', '', 'filter-row', fm);
+            row.offsetTop = idx * 54;
+            makeNode('div', fid, 'filter-pills', row);
+        });
+        makeNode('div', 'browse-summary', '', vBrowse);
+        var bGrid = makeNode('div', 'browse-grid', 'poster-grid', vBrowse);
+        bGrid.offsetTop = 320;
+        var lm = makeNode('button', 'browse-load-more', 'btn focusable', vBrowse);
+        lm.style.display = 'none';
+
+        // Search view
+        var vSearch = makeNode('section', 'view-search', 'view', main);
+        var sBar = makeNode('div', '', 'search-bar-row', vSearch);
+        var sInp = makeNode('input', 'search-input', 'search-input focusable', sBar);
+        sInp._rect = { left: 48, top: 100, right: 1200, bottom: 164, width: 1152, height: 64 };
+        var sSub = makeNode('button', 'search-submit-btn', 'btn focusable', sBar);
+        sSub._rect = { left: 1220, top: 100, right: 1380, bottom: 164, width: 160, height: 64 };
+        var sClr = makeNode('button', 'search-clear-btn', 'btn focusable', sBar);
+        sClr._rect = { left: 1400, top: 100, right: 1520, bottom: 164, width: 120, height: 64 };
+        var hotWrap = makeNode('div', 'search-hot-chips', 'pill-row', vSearch);
+        hotWrap.offsetTop = 90;
+        var recWrap = makeNode('div', 'search-recent-wrap', '', vSearch);
+        recWrap.style.display = 'none';
+        makeNode('div', 'search-recent-chips', 'pill-row', recWrap);
+        makeNode('div', 'search-status', '', vSearch);
+        var sRes = makeNode('div', 'search-results', 'poster-grid', vSearch);
+        sRes.offsetTop = 280;
+
+        // History view
+        var vHist = makeNode('section', 'view-history', 'view', main);
+        makeNode('button', 'history-clear-btn', 'btn focusable', vHist);
+        makeNode('div', 'history-empty', '', vHist);
+        makeNode('div', 'history-grid', 'poster-grid', vHist);
+
+        // Status view
+        var vStatus = makeNode('section', 'view-status', 'view', main);
+        makeNode('input', 'feed-url-input', 'search-input focusable', vStatus);
+        makeNode('div', 'status-updated-at', '', vStatus);
+        makeNode('div', 'status-message', '', vStatus);
+        ['btn-refresh-feed', 'btn-retest-sources', 'btn-reset-speedguard', 'btn-save-feed-url', 'btn-reset-feed-url'].forEach(function (bid, i) {
+            var b = makeNode('button', bid, 'btn focusable', vStatus);
+            b._rect = { left: 48 + i * 200, top: 200, right: 228 + i * 200, bottom: 260, width: 180, height: 60 };
+        });
+        makeNode('div', 'sources-list', 'sources-grid', vStatus);
+
+        // Detail modal
+        var modal = makeNode('div', 'detail-modal', 'overlay-modal', body);
+        modal.style.display = 'none';
+        makeNode('button', 'detail-back-btn', 'btn focusable', modal);
+        makeNode('h2', 'detail-title', '', modal);
+        makeNode('img', 'detail-poster', '', modal);
+        makeNode('p', 'detail-blurb', '', modal);
+        makeNode('div', 'detail-badges', '', modal);
+        makeNode('div', 'detail-credits', '', modal);
+        var act = makeNode('div', '', 'detail-actions', modal);
+        makeNode('button', 'detail-play-btn', 'btn focusable', act);
+        makeNode('div', 'detail-sources', 'pill-row', modal);
+        makeNode('div', 'detail-ep-label', '', modal);
+        makeNode('div', 'detail-episodes', 'episode-grid', modal);
+
+        // Player view
+        var pv = makeNode('div', 'player-view', 'player-view', body);
+        pv.style.display = 'none';
+        makeNode('div', 'av-player', '', pv);
+        makeNode('video', 'html5-player', '', pv);
+        var osd = makeNode('div', 'player-osd', 'player-osd', pv);
+        makeNode('div', 'osd-title', '', osd);
+        makeNode('div', 'osd-subtitle', '', osd);
+        makeNode('div', 'osd-time-cur', '', osd);
+        makeNode('div', 'osd-time-total', '', osd);
+        makeNode('div', 'osd-progress-fill', '', osd);
+        makeNode('div', 'osd-progress-thumb', '', osd);
+        makeNode('div', 'osd-buffer-fill', '', osd);
+        makeNode('div', 'osd-cache-badge', '', osd);
+        makeNode('div', 'osd-quality-badge', '', osd);
+        makeNode('div', 'osd-clock-meta', '', osd);
+        makeNode('div', 'osd-mini-buffer', '', osd);
+        makeNode('div', 'next-ep-banner', '', osd);
+        makeNode('div', 'next-ep-title', '', osd);
+        var ctrls = makeNode('div', 'osd-controls', 'osd-controls', osd);
+        ['ctrl-toggle', 'ctrl-rew', 'ctrl-fwd', 'ctrl-prev', 'ctrl-next', 'ctrl-skip-mode', 'ctrl-set-intro', 'ctrl-set-outro', 'ctrl-switch', 'ctrl-exit'].forEach(function (cid) {
+            makeNode('button', cid, 'btn-osd focusable', ctrls);
+        });
+        var sp = makeNode('div', 'player-spinner', 'player-spinner', pv);
+        sp.style.display = 'none';
+        makeNode('div', 'player-spinner-text', '', sp);
+        var sh = makeNode('div', 'player-scrub-hud', 'player-scrub-hud', pv);
+        sh.style.display = 'none';
+        makeNode('div', 'scrub-hud-delta', '', sh);
+        makeNode('div', 'scrub-hud-time', '', sh);
+        var pe = makeNode('div', 'player-error', 'player-error', pv);
+        pe.style.display = 'none';
+        makeNode('div', 'player-error-msg', '', pe);
+        var errAct = makeNode('div', '', 'error-actions', pe);
+        makeNode('button', 'player-failover-btn', 'btn focusable', errAct);
+        makeNode('button', 'player-retry-btn', 'btn focusable', errAct);
+        makeNode('button', 'player-err-back-btn', 'btn focusable', errAct);
+
+        var toast = makeNode('div', 'toast', 'toast', body);
+        toast.style.display = 'none';
+    }
+
+    var sandbox = {
+        window: win,
+        document: doc,
+        CustomEvent: function (type) { this.type = type; },
+        XMLHttpRequest: function () {
+            this.readyState = 0;
+            this.status = 0;
+            this.responseText = '';
+            this.open = function () {};
+            this.send = function () {};
+            this.abort = function () {};
+        },
+        Math: Math,
+        JSON: JSON,
+        Number: Number,
+        String: String,
+        Array: Array,
+        Object: Object,
+        Error: Error,
+        RegExp: RegExp,
+        Infinity: Infinity,
+        NaN: NaN,
+        parseInt: parseInt,
+        isNaN: isNaN,
+        isFinite: isFinite,
+        encodeURIComponent: encodeURIComponent,
+        Promise: Promise,
+        Map: Map,
+        setTimeout: function (fn, ms) { return setTimer(fn, ms, false); },
+        clearTimeout: function (id) { delete timers[id]; },
+        setInterval: function (fn, ms) { return setTimer(fn, ms, true); },
+        clearInterval: function (id) { delete timers[id]; }
+    };
+    sandbox.Date = function () { return new Date(now); };
+    sandbox.Date.now = function () { return now; };
+    sandbox.Date.prototype = Date.prototype;
+
+    function loadScript(relPath) {
+        var code = fs.readFileSync(path.join(APP_DIR, relPath), 'utf8');
+        vm.runInNewContext(code, sandbox, { filename: relPath });
+    }
+
+    return {
+        window: win,
+        document: doc,
+        sandbox: sandbox,
+        makeNode: makeNode,
+        buildAppSkeleton: buildAppSkeleton,
+        loadScript: loadScript,
+        flushRaf: flushRaf,
+        getPendingRafCount: function () { return rafQueue.length; },
+        getRafFlushCount: function () { return rafFlushCount; },
+        advanceTime: advanceTime,
+        fireKey: fireKey,
+        setDynamicSectionTopFn: function (fn) { dynamicSectionTopFn = fn; },
+        getElementById: function (id) { return ids[id] || null; }
+    };
+}
+
+// ---------------------------------------------------------------------------
+// 14. v4 Zero-Reflow Hot Path, Single-Frame rAF Coalescing & Rapid Velocity
+// ---------------------------------------------------------------------------
+runTest('v4 SpatialNav (Test 14): 30 arrow keys across Home tracks, Browse 6-col grid & Search geo cache execute 0 live rects/queries, <2ms/key, coalesce rAF to 1 commit, translate3d & release nav-rapid after 90ms', function () {
+    var env = createMiniDomEnv();
+    env.buildAppSkeleton();
+    env.loadScript('js/spatial-nav.js');
+    var Nav = env.window.WHTVNav;
+    Nav.init({});
+
+    // Populate Home: 5 rows x 10 cards with .poster-row-track
+    var homeRows = env.getElementById('home-rows');
+    var homeCards = [];
+    for (var r = 0; r < 5; r++) {
+        var sec = env.makeNode('div', '', 'poster-row-section', homeRows);
+        sec.offsetTop = 614 + r * 460;
+        sec.offsetHeight = 460;
+        var rowEl = env.makeNode('div', '', 'poster-row', sec);
+        var trackEl = env.makeNode('div', '', 'poster-row-track', rowEl);
+        var rCards = [];
+        for (var c = 0; c < 10; c++) {
+            var card = env.makeNode('button', 'h-r' + r + '-c' + c, 'poster-card focusable', trackEl);
+            rCards.push(card);
+        }
+        homeCards.push(rCards);
+    }
+
+    // Populate Browse: 3 filter rows + 24-card 6-col grid
+    var fType = env.getElementById('filter-type');
+    for (var ft = 0; ft < 4; ft++) env.makeNode('button', 'ft-' + ft, 'pill-btn focusable', fType);
+    var bGrid = env.getElementById('browse-grid');
+    for (var bc = 0; bc < 24; bc++) {
+        var bCard = env.makeNode('button', 'b-c' + bc, 'poster-card focusable', bGrid);
+        bCard.offsetTop = 320 + Math.floor(bc / 6) * 476;
+    }
+
+    // Populate Search: irregular hot chips + 12-card 6-col grid
+    var hotChips = env.getElementById('search-hot-chips');
+    for (var hc = 0; hc < 5; hc++) {
+        var chip = env.makeNode('button', 'hc-' + hc, 'pill-btn focusable', hotChips);
+        chip._rect = { left: 48 + hc * 180, top: 180, right: 208 + hc * 180, bottom: 224, width: 160, height: 44 };
+    }
+    var sRes = env.getElementById('search-results');
+    for (var sc = 0; sc < 12; sc++) {
+        var sCard = env.makeNode('button', 's-c' + sc, 'poster-card focusable', sRes);
+        sCard.offsetTop = 280 + Math.floor(sc / 6) * 476;
+        sCard._rect = { left: 48 + (sc % 6) * 288, top: 280 + Math.floor(sc / 6) * 476, right: 316 + (sc % 6) * 288, bottom: 680 + Math.floor(sc / 6) * 476, width: 268, height: 400 };
+    }
+
+    // Warm Home layout cache once, then reset perf stats
+    Nav.setFocus(homeCards[0][0], false);
+    Nav.focusFirstIn(env.getElementById('view-home'));
+    Nav.resetPerfStats();
+
+    // Test rAF coalescing: fire 3 Right keys within a SINGLE frame BEFORE flushing rAF
+    env.fireKey(39, true); // hero-play -> hero-detail
+    env.fireKey(39, true); // hero-detail -> hero-prev
+    env.fireKey(39, true); // hero-prev -> hero-next
+    assert.strictEqual(env.getPendingRafCount(), 1, '3 rapid keys in the same frame must coalesce into exactly 1 rAF commit');
+    assert.strictEqual(Nav.getCurrent().id, 'hero-next-btn', 'getCurrent() must remain synchronously fresh');
+    assert.strictEqual(env.document.body.classList.contains('nav-rapid'), true, 'Rapid key nav must add nav-rapid to body');
+    env.flushRaf();
+    assert.strictEqual(env.getElementById('hero-next-btn').classList.contains('focused'), true, 'Final coalesced card must receive .focused');
+    assert.strictEqual(env.getElementById('hero-detail-btn').classList.contains('focused'), false, 'Intermediate skipped buttons must never flash .focused');
+
+    // Move down into Home Row 0 and fire 11 more keys (total 15 keys on Home including horizontal track translate3d)
+    env.fireKey(40); // hero -> row 0 col 0
+    env.flushRaf();
+    for (var k = 0; k < 6; k++) env.fireKey(39, true); // col 0 -> col 6 (coalesced)
+    assert.strictEqual(env.getPendingRafCount(), 1, '6 horizontal track moves in same frame must coalesce into 1 rAF');
+    env.flushRaf();
+    var r0Track = homeRows.querySelectorAll('.poster-row-track')[0];
+    assert.ok(/^translate3d\(-\d+px, 0, 0\)$/.test(r0Track.style.transform || ''), 'Home track must move via GPU translate3d(-Npx, 0, 0), got: ' + r0Track.style.transform);
+    assert.ok(r0Track.classList.contains('is-translating'), 'Translating track must receive .is-translating');
+    for (var d = 0; d < 4; d++) { env.fireKey(40); env.flushRaf(); } // move down rows 1..4
+    env.fireKey(37); // left
+    env.flushRaf();
+
+    // Switch to Browse 6-col grid (cold-build via focusFirstIn, then hot-path 8 keys)
+    env.getElementById('view-home').classList.remove('active');
+    env.getElementById('view-browse').classList.add('active');
+    Nav.focusFirstIn(env.getElementById('view-browse'));
+    Nav.setFocus(env.getElementById('b-c0'), false);
+    [39, 39, 40, 40, 39, 37, 38, 40].forEach(function (code) { env.fireKey(code); env.flushRaf(); });
+
+    // Switch to Search irregular geo cache + 6-col grid (cold-build, then hot-path 7 keys)
+    env.getElementById('view-browse').classList.remove('active');
+    env.getElementById('view-search').classList.add('active');
+    Nav.focusFirstIn(env.getElementById('view-search'));
+    [39, 40, 39, 40, 39, 38, 37].forEach(function (code) { env.fireKey(code); env.flushRaf(); });
+
+    var perf = Nav.getPerfStats();
+    assert.strictEqual(perf.keyCount, 30, 'Expected 30 measured arrow keys, got ' + perf.keyCount);
+    assert.strictEqual(perf.rectCallsDuringKeyNav, 0, 'Hot path must make 0 getBoundingClientRect() calls');
+    assert.strictEqual(perf.queryCallsDuringKeyNav, 0, 'Hot path must make 0 querySelectorAll() calls');
+    var avgMs = perf.totalKeyMs / perf.keyCount;
+    assert.ok(avgMs < 2, 'Average single-key JS cost must be < 2ms, got ' + avgMs.toFixed(3) + 'ms');
+
+    // Release rapid flag after 90ms idle
+    env.advanceTime(89);
+    assert.strictEqual(env.document.body.classList.contains('nav-rapid'), true, 'nav-rapid must still be active before 90ms');
+    env.advanceTime(2);
+    assert.strictEqual(env.document.body.classList.contains('nav-rapid'), false, 'nav-rapid must clear 90ms after releasing keys');
+});
+
+// ---------------------------------------------------------------------------
+// 15. v4 View Memory & Dynamic "Continue Watching" Height Compensation
+// ---------------------------------------------------------------------------
+runTest('v4 ViewMemory (Test 15): Detail round-trip without playback restores exact DOM node & 0px scroll/track drift; playback inserting #home-row-continue (+460px) compensates mainScrollTop; playing from continue resets trackX=0', async function () {
+    var env = createMiniDomEnv();
+    env.buildAppSkeleton();
+    // Provide clean minimal mocks for Player & Config in sandbox
+    env.loadScript('js/zh-conv.js');
+    env.loadScript('js/config.js');
+    env.loadScript('js/aggregator.js');
+    env.loadScript('js/m3u8-cleaner.js');
+    env.loadScript('js/api.js');
+    env.loadScript('js/player.js');
+    env.loadScript('js/spatial-nav.js');
+    env.loadScript('js/app.js');
+
+    // Populate home cache with 5 sections x 10 items (0 history initially -> no continue row)
+    var sections = [];
+    for (var s = 0; s < 5; s++) {
+        var items = [];
+        for (var i = 0; i < 10; i++) {
+            items.push({
+                title: '測試片S' + s + 'E' + i,
+                pic: 'https://cdn.example.com/s' + s + '_' + i + '.jpg',
+                source_id: 'src1',
+                source_name: '測試源',
+                vod_id: 'v_' + s + '_' + i,
+                year: '2025',
+                episodes: [{ name: '第1集', url: 'https://cdn.example.com/s' + s + '_' + i + '.m3u8' }]
+            });
+        }
+        sections.push({ id: 'sec-' + s, title: '分類' + s, items: items });
+    }
+    env.window.WHTVConfig.setSourcesCache({
+        updated_at_tw: '2026-12-26 00:00',
+        sources: [{ id: 'src1', name: '測試源', api: 'https://api.example.com/vod', quality_score: 500, ts_ok: true }]
+    });
+    env.window.WHTVConfig.setHomeCache({ heroes: sections[0].items.slice(0, 3), sections: sections });
+
+    // Dynamic section offsetTop simulator: when #home-row-continue exists, every other row shifts down +460px
+    env.setDynamicSectionTopFn(function (el) {
+        if (el.classList && el.classList.contains('poster-row-section')) {
+            var hasContinue = !!env.getElementById('home-row-continue');
+            if (el.id === 'home-row-continue') return 614;
+            var sid = el.getAttribute('data-section-id') || '';
+            var m = sid.match(/^sec-(\d+)$/);
+            if (m) return 614 + (hasContinue ? 460 : 0) + parseInt(m[1], 10) * 460;
+        }
+        return undefined;
+    });
+
+    // Boot app
+    env.document.dispatchEvent({ type: 'DOMContentLoaded' });
+    env.flushRaf();
+
+    // Navigate to sec-2, card index 5 (track shifts horizontally)
+    var sec2 = env.getElementById('home-rows').querySelectorAll('.poster-row-section')[2];
+    var cardRef = sec2.querySelectorAll('.poster-card')[5];
+    var rowEl = sec2.querySelector('.poster-row');
+    env.window.WHTVNav.focusFirstIn(env.getElementById('view-home'));
+    // Move down to sec-2 (hero -> sec-0 -> sec-1 -> sec-2), then right 5 times
+    env.fireKey(40); env.flushRaf();
+    env.fireKey(40); env.flushRaf();
+    env.fireKey(40); env.flushRaf();
+    for (var r = 0; r < 5; r++) { env.fireKey(39); env.flushRaf(); }
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), cardRef, 'Precondition: focused sec-2 card 5');
+    var scrollBefore = env.window.WHTVNav.getScrollTop(env.getElementById('app-main'));
+    var trackBefore = env.window.WHTVNav.getRowTrackOffset(rowEl);
+    assert.ok(scrollBefore > 0 && trackBefore > 0, 'Precondition: deep scrollTop & trackX > 0');
+
+    // A) Open Detail -> Return WITHOUT playing -> 0 redraw, 0px drift
+    cardRef.click();
+    assert.strictEqual(env.getElementById('detail-modal').style.display, 'block');
+    env.fireKey(10009); // closeDetail
+    env.flushRaf();
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), cardRef, 'No-playback return must restore exact same card DOM node');
+    assert.strictEqual(env.window.WHTVNav.getScrollTop(env.getElementById('app-main')), scrollBefore, 'No-playback return scrollTop error must be 0px');
+    assert.strictEqual(env.window.WHTVNav.getRowTrackOffset(rowEl), trackBefore, 'No-playback return trackX error must be 0px');
+
+    // B) Open Detail -> Start Playback (dynamically creates #home-row-continue, +460px!) -> Close Player -> Close Detail
+    assert.strictEqual(env.getElementById('home-row-continue'), null, 'Precondition: no continue row yet');
+    cardRef.click();
+    env.getElementById('detail-play-btn').click();
+    assert.strictEqual(env.getElementById('player-view').style.display, 'block');
+    env.fireKey(10009); // closePlayer
+    env.fireKey(10009); // closeDetail
+    env.flushRaf();
+    assert.ok(env.getElementById('home-row-continue') !== null, '#home-row-continue must be dynamically inserted after playback');
+    var scrollAfterDelta = env.window.WHTVNav.getScrollTop(env.getElementById('app-main'));
+    assert.ok(Math.abs(scrollAfterDelta - (scrollBefore + 460)) <= 2, 'mainScrollTop must compensate +460px deltaH (expected ' + (scrollBefore + 460) + ', got ' + scrollAfterDelta + ')');
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), cardRef, 'Original card beneath new continue row must stay focused');
+
+    // C) Add 3 history entries, rebuild continue row with real XHR mock, play from continue card -> return -> rowTrackX['continue'] resets to 0
+    env.sandbox.XMLHttpRequest = function () {
+        this.readyState = 0;
+        this.status = 0;
+        this.responseText = '';
+    };
+    env.sandbox.XMLHttpRequest.prototype.open = function () {};
+    env.sandbox.XMLHttpRequest.prototype.abort = function () {};
+    env.sandbox.XMLHttpRequest.prototype.send = function () {
+        this.readyState = 4;
+        this.status = 200;
+        this.responseText = JSON.stringify({
+            list: [{
+                vod_id: 'hb',
+                vod_name: '舊片B',
+                type_name: '劇情片',
+                vod_play_from: 'm3u8',
+                vod_play_url: '正片$https://cdn.example.com/hb.m3u8'
+            }]
+        });
+        if (this.onreadystatechange) this.onreadystatechange();
+    };
+    env.window.WHTVConfig.saveHistoryItem({ title: '舊片A', sourceId: 'src1', vodId: 'ha', episodeIndex: 0, positionSec: 30, durationSec: 1200 });
+    env.window.WHTVConfig.saveHistoryItem({ title: '舊片B', sourceId: 'src1', vodId: 'hb', episodeIndex: 0, positionSec: 40, durationSec: 1200 });
+    env.window.WHTVConfig.saveHistoryItem({ title: '舊片C', sourceId: 'src1', vodId: 'hc', episodeIndex: 0, positionSec: 50, durationSec: 1200 });
+    // Refresh continue row via an unrelated card play+exit? No, just re-open & exit sec-2 playback OR test continue row directly:
+    cardRef.click();
+    env.getElementById('detail-play-btn').click();
+    env.fireKey(10009); // closePlayer
+    env.fireKey(10009); // closeDetail (rebuilds continue row with 4 cards!)
+    env.flushRaf();
+
+    var contSecEl = env.getElementById('home-row-continue');
+    var contRow = contSecEl.querySelector('.poster-row');
+    var contCards = contSecEl.querySelectorAll('.poster-card');
+    assert.ok(contCards.length >= 3, 'Precondition: continue row has >= 3 cards');
+    var targetContCard = contCards[2]; // 舊片B (not index 0)
+    env.window.WHTVNav.setRowTrackOffset(contRow, 576, true);
+    env.window.WHTVNav.setFocus(targetContCard, false);
+    targetContCard.click(); // autoPlay = true directly from continue row -> fetchVodDetail -> startPlayback
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(env.getElementById('player-view').style.display, 'block', 'Continue card click must launch player');
+    env.fireKey(10009); // closePlayer
+    env.fireKey(10009); // closeDetail
+    env.flushRaf();
+    var newContRow = env.getElementById('home-row-continue').querySelector('.poster-row');
+    assert.strictEqual(env.window.WHTVNav.getRowTrackOffset(newContRow), 0, 'Returning after playing from continue row must reset trackX to 0');
+    assert.strictEqual(newContRow.querySelector('.poster-row-track').style.transform, 'translate3d(0px, 0, 0)', 'Continue row GPU transform must reset to translate3d(0px, 0, 0)');
+    assert.strictEqual(env.window.WHTVAppDebug.getViewMemory('home').colIdx, 0, 'Continue row memory colIdx must reset to 0');
+});
+
+// ---------------------------------------------------------------------------
+// 16. v4 Two-Stage Back Elevator
+// ---------------------------------------------------------------------------
+runTest('v4 Back Elevator (Test 16): Content Back -> #topbar active tab (keeps scrollTop) -> Down returns to exact card & scroll -> Non-home topbar Back -> Home -> Home topbar Back shows exit toast', function () {
+    var env = createMiniDomEnv();
+    env.buildAppSkeleton();
+    env.loadScript('js/zh-conv.js');
+    env.loadScript('js/config.js');
+    env.loadScript('js/aggregator.js');
+    env.loadScript('js/m3u8-cleaner.js');
+    env.loadScript('js/api.js');
+    env.loadScript('js/player.js');
+    env.loadScript('js/spatial-nav.js');
+    env.loadScript('js/app.js');
+
+    var sections = [];
+    for (var s = 0; s < 4; s++) {
+        var items = [];
+        for (var i = 0; i < 8; i++) {
+            items.push({ title: '劇' + s + '-' + i, pic: 'https://cdn.example.com/' + s + i + '.jpg', source_id: 'src1', vod_id: 'id' + s + i, episodes: [{ name: '1', url: 'https://cdn.example.com/1.m3u8' }] });
+        }
+        sections.push({ id: 'sec-' + s, title: '列' + s, items: items });
+    }
+    env.window.WHTVConfig.setSourcesCache({ sources: [{ id: 'src1', name: '源1', api: 'https://api.example.com/vod', quality_score: 500 }] });
+    env.window.WHTVConfig.setHomeCache({ heroes: sections[0].items.slice(0, 2), sections: sections });
+    env.setDynamicSectionTopFn(function (el) {
+        if (el.classList && el.classList.contains('poster-row-section')) {
+            var m = (el.getAttribute('data-section-id') || '').match(/^sec-(\d+)$/);
+            if (m) return 614 + parseInt(m[1], 10) * 460;
+        }
+        return undefined;
+    });
+
+    env.document.dispatchEvent({ type: 'DOMContentLoaded' });
+    env.flushRaf();
+
+    // Navigate deep into Home (sec-2, col 3)
+    env.window.WHTVNav.focusFirstIn(env.getElementById('view-home'));
+    env.fireKey(40); env.flushRaf(); // sec-0
+    env.fireKey(40); env.flushRaf(); // sec-1
+    env.fireKey(40); env.flushRaf(); // sec-2
+    env.fireKey(39); env.flushRaf();
+    env.fireKey(39); env.flushRaf();
+    env.fireKey(39); env.flushRaf();
+    var deepCard = env.window.WHTVNav.getCurrent();
+    var deepScroll = env.window.WHTVNav.getScrollTop(env.getElementById('app-main'));
+    assert.ok(deepScroll > 500, 'Expected deep scrollTop > 500');
+
+    // Stage 1: Back from content -> active #topbar tab WITHOUT resetting scrollTop
+    env.fireKey(10009);
+    env.flushRaf();
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), env.getElementById('nav-home'), 'Back from content must lift focus to active topbar tab');
+    assert.strictEqual(env.window.WHTVNav.getScrollTop(env.getElementById('app-main')), deepScroll, 'Elevator lift to topbar must NOT reset scrollTop to 0');
+
+    // Press Down from topbar -> instant return to exact deep card & scrollTop
+    env.fireKey(40);
+    env.flushRaf();
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), deepCard, 'Pressing Down from topbar must return directly to remembered card');
+    assert.strictEqual(env.window.WHTVNav.getScrollTop(env.getElementById('app-main')), deepScroll, 'Pressing Down must preserve exact scrollTop');
+
+    // Lift back to topbar, sweep to Browse, press Back -> jumps to Home topbar
+    env.fireKey(10009); env.flushRaf();
+    env.fireKey(39); env.flushRaf(); // nav-browse
+    assert.strictEqual(env.window.WHTVAppDebug.getActiveView(), 'browse');
+    env.fireKey(10009); env.flushRaf();
+    assert.strictEqual(env.window.WHTVAppDebug.getActiveView(), 'home', 'Back from non-home topbar tab must return to home');
+    assert.strictEqual(env.window.WHTVNav.getCurrent(), env.getElementById('nav-home'));
+
+    // Back from Home topbar -> shows double-tap exit toast
+    env.fireKey(10009); env.flushRaf();
+    assert.strictEqual(env.getElementById('toast').style.display, 'block');
+    assert.strictEqual(env.getElementById('toast').textContent, '再按一次返回鍵離開 WebHomeTV');
+});
+
+// ---------------------------------------------------------------------------
+// 17. v4 Zero-Confirm Topbar Sweep, Anti-Keyboard-Hijack & 180ms Browse Debounce/Abort
+// ---------------------------------------------------------------------------
+runTest('v4 Topbar Sweep (Test 17): Sweeping topbar switches views with 0 Enter presses, 0 search-input.focus() calls, 0 redundant browse requests while sweeping past, 1 request after resting >180ms, and api.js wires opts.signal', function () {
+    var env = createMiniDomEnv();
+    env.buildAppSkeleton();
+    var fetchVodListCalls = 0;
+    var capturedSignals = [];
+
+    env.loadScript('js/zh-conv.js');
+    env.loadScript('js/config.js');
+    env.loadScript('js/aggregator.js');
+    env.loadScript('js/m3u8-cleaner.js');
+    env.loadScript('js/api.js');
+    env.loadScript('js/player.js');
+    env.loadScript('js/spatial-nav.js');
+
+    // Instrument WHTVApi.fetchVodList BEFORE app.js runs
+    var origFetchVodList = env.window.WHTVApi.fetchVodList;
+    env.window.WHTVApi.fetchVodList = function (src, opts) {
+        fetchVodListCalls++;
+        capturedSignals.push(opts && opts.signal ? opts.signal : null);
+        return Promise.resolve({ page: 1, pagecount: 1, items: [] });
+    };
+
+    // Also verify real api.js fetchVodList passes opts.signal through to XHR abort
+    var signalAbortedOnXhr = false;
+    var origXhr = env.sandbox.XMLHttpRequest;
+    env.sandbox.XMLHttpRequest = function () {
+        this.open = function () {};
+        this.send = function () {};
+        this.abort = function () { signalAbortedOnXhr = true; };
+    };
+    var testCtrl = env.window.WHTVApi.createAbortController();
+    origFetchVodList({ api: 'https://api.test/vod', id: 't' }, { pg: 1, signal: testCtrl.signal }).catch(function () {});
+    testCtrl.abort();
+    assert.strictEqual(signalAbortedOnXhr, true, 'api.js fetchVodList must wire opts.signal into fetchJson/xhr.abort()');
+    env.sandbox.XMLHttpRequest = origXhr;
+
+    env.loadScript('js/app.js');
+    env.window.WHTVConfig.setSourcesCache({
+        sources: [{ id: 'src1', name: '源1', api: 'https://api.example.com/vod', quality_score: 500, categories: [{ id: 1, name: '內地劇' }] }]
+    });
+    env.window.WHTVConfig.setHomeCache({ heroes: [], sections: [] });
+    env.document.dispatchEvent({ type: 'DOMContentLoaded' });
+    env.flushRaf();
+
+    var searchInput = env.getElementById('search-input');
+    env.window.WHTVNav.setFocus(env.getElementById('nav-home'), false);
+
+    // Rapid sweep across browse -> search -> history -> status (0 Enter presses, 50ms apart)
+    var expectedViews = ['browse', 'search', 'history', 'status'];
+    expectedViews.forEach(function (v) {
+        env.fireKey(39);
+        env.flushRaf();
+        assert.strictEqual(env.getElementById('view-' + v).classList.contains('active'), true, 'Zero-confirm sweep must activate view-' + v);
+        env.advanceTime(50);
+    });
+    assert.strictEqual(searchInput.focusCalls, 0, 'Sweeping across search tab must NEVER call search-input.focus()');
+    env.advanceTime(300);
+    assert.strictEqual(fetchVodListCalls, 0, 'Quickly sweeping past browse must trigger 0 fetchVodList calls');
+
+    // Now sweep back to browse and rest > 180ms
+    env.fireKey(37); env.flushRaf(); env.advanceTime(30); // history
+    env.fireKey(37); env.flushRaf(); env.advanceTime(30); // search
+    env.fireKey(37); env.flushRaf(); // browse
+    assert.strictEqual(env.window.WHTVAppDebug.getActiveView(), 'browse');
+    env.advanceTime(170);
+    assert.strictEqual(fetchVodListCalls, 0, 'Browse fetch must remain debounced before 180ms');
+    env.advanceTime(20);
+    assert.strictEqual(fetchVodListCalls, 1, 'Resting on browse > 180ms must fire exactly 1 fetchVodList request');
+    assert.ok(capturedSignals[0] !== null, 'app.js loadBrowse must pass AbortController signal to fetchVodList');
+});
+
+// ---------------------------------------------------------------------------
+// 18. v4 Dual-Layer Memory Firewall & CSS GPU Guardrails
+// ---------------------------------------------------------------------------
+runTest('v4 Memory & CSS Guardrails (Test 18): app.css forbids blur & static will-change & focus box-shadow/border-color; app.js defers images via dataset.src+async, keeps +/-2 row window, and deep-sleeps #app-main during playback', function () {
+    var css = fs.readFileSync(path.join(APP_DIR, 'css', 'app.css'), 'utf8');
+    assert.ok(!/filter\s*:\s*blur\s*\(/i.test(css), '0 filter: blur( allowed');
+    assert.ok(!/backdrop-filter\s*:\s*blur\s*\(/i.test(css), '0 backdrop-filter: blur( allowed');
+
+    // Check required CSS rules exist
+    assert.ok(/\.poster-row-track\s*\{/.test(css), '.poster-row-track rule must exist');
+    assert.ok(/#app-main\.player-sleeping\s*\{/.test(css), '#app-main.player-sleeping rule must exist');
+    assert.ok(/\.poster-img\.img-loaded\s*\{/.test(css), '.poster-img.img-loaded rule must exist');
+
+    // Extract every CSS rule block containing will-change and ensure ONLY .focusable.focused & .poster-row-track.is-translating use it
+    var ruleRe = /([^{}]+)\{([^{}]+)\}/g;
+    var rm;
+    var willChangeSelectors = [];
+    while ((rm = ruleRe.exec(css)) !== null) {
+        var selector = rm[1].replace(/\/\*[\s\S]*?\*\//g, '').trim();
+        var bodyText = rm[2];
+        if (/will-change\s*:/i.test(bodyText)) {
+            willChangeSelectors.push(selector);
+        }
+        if (selector === '.focusable' || selector === '.poster-card') {
+            assert.ok(!/will-change\s*:/i.test(bodyText), 'Static ' + selector + ' must NOT have will-change');
+        }
+        if (selector === '.focusable.focused') {
+            assert.ok(!/box-shadow\s*:/i.test(bodyText), '.focusable.focused must NOT have box-shadow');
+            assert.ok(!/border-color\s*:/i.test(bodyText), '.focusable.focused must NOT have border-color');
+        }
+    }
+    assert.deepStrictEqual(
+        willChangeSelectors.sort(),
+        ['.focusable.focused', '.poster-row-track.is-translating'],
+        'will-change must ONLY exist on .focusable.focused and .poster-row-track.is-translating, got: ' + willChangeSelectors.join(', ')
+    );
+
+    // Behavioral check on app.js ImageWindowManager & player-sleeping firewall
+    var env = createMiniDomEnv();
+    env.buildAppSkeleton();
+    env.loadScript('js/zh-conv.js');
+    env.loadScript('js/config.js');
+    env.loadScript('js/aggregator.js');
+    env.loadScript('js/m3u8-cleaner.js');
+    env.loadScript('js/api.js');
+    env.loadScript('js/player.js');
+    env.loadScript('js/spatial-nav.js');
+    env.loadScript('js/app.js');
+
+    var sections = [];
+    for (var s = 0; s < 8; s++) {
+        var items = [];
+        for (var i = 0; i < 4; i++) {
+            items.push({
+                title: '影' + s + '-' + i,
+                pic: 'https://cdn.example.com/p_' + s + '_' + i + '.jpg',
+                source_id: 'src1',
+                vod_id: 'mv_' + s + '_' + i,
+                episodes: [{ name: '正片', url: 'https://cdn.example.com/v.m3u8' }]
+            });
+        }
+        sections.push({ id: 'w-' + s, title: '窗' + s, items: items });
+    }
+    env.window.WHTVConfig.setSourcesCache({ sources: [{ id: 'src1', name: '源1', api: 'https://api.example.com/vod', quality_score: 500 }] });
+    env.window.WHTVConfig.setHomeCache({ heroes: [], sections: sections });
+    env.setDynamicSectionTopFn(function (el) {
+        if (el.classList && el.classList.contains('poster-row-section')) {
+            var m = (el.getAttribute('data-section-id') || '').match(/^w-(\d+)$/);
+            if (m) return 614 + parseInt(m[1], 10) * 460;
+        }
+        return undefined;
+    });
+    env.document.dispatchEvent({ type: 'DOMContentLoaded' });
+    env.flushRaf();
+
+    // Check deferred image attributes & +/-2 row window
+    var allImgs = env.getElementById('home-rows').querySelectorAll('.poster-img');
+    assert.strictEqual(allImgs.length, 32, 'Expected 32 poster images total');
+    assert.ok(allImgs[0].dataset.src && allImgs[0].decoding === 'async', 'createPosterCard must set dataset.src + decoding="async"');
+    var loadedAtTop = env.window.WHTVAppDebug.getLoadedImageCount();
+    assert.ok(loadedAtTop > 0 && loadedAtTop < 32, 'Image window at top must load only nearby rows, not all 32 (got ' + loadedAtTop + ')');
+    var lastRowImg = env.getElementById('home-rows').querySelectorAll('.poster-row-section')[7].querySelector('.poster-img');
+    assert.strictEqual(lastRowImg.getAttribute('src'), null, 'Far-off bottom row image must remain unloaded (no src)');
+
+    // Scroll deep to row 6 -> row 0 must unload, row 7 must load
+    env.window.WHTVNav.setScrollTop(env.getElementById('app-main'), 614 + 6 * 460 - 130);
+    env.advanceTime(120);
+    assert.strictEqual(allImgs[0].getAttribute('src'), null, 'Far-off top row must unload src after scrolling down');
+    assert.ok(lastRowImg.getAttribute('src'), 'Nearby bottom row must load src after scrolling down');
+
+    // Enter playback -> .player-sleeping added & 0 background images loaded
+    var savedTop = env.window.WHTVNav.getScrollTop(env.getElementById('app-main'));
+    var targetCard = env.getElementById('home-rows').querySelectorAll('.poster-row-section')[6].querySelector('.poster-card');
+    targetCard.click();
+    env.getElementById('detail-play-btn').click();
+    assert.strictEqual(env.window.WHTVAppDebug.isPlayerSleeping(), true, '#app-main must enter .player-sleeping during playback');
+    assert.strictEqual(env.window.WHTVAppDebug.getLoadedImageCount(), 0, 'All background poster images must be unloaded during playback');
+
+    // Exit playback -> .player-sleeping removed, scrollTop restored, visible posters reloaded
+    env.fireKey(10009);
+    env.flushRaf();
+    assert.strictEqual(env.window.WHTVAppDebug.isPlayerSleeping(), false, '#app-main must wake from .player-sleeping on exit');
+    assert.strictEqual(env.window.WHTVNav.getScrollTop(env.getElementById('app-main')), savedTop, 'scrollTop must be restored on exit');
+    assert.ok(env.window.WHTVAppDebug.getLoadedImageCount() > 0, 'Visible poster images must reload after exiting playback');
+});
+
+// ---------------------------------------------------------------------------
+// 19. v4 In-Memory Hls.js pLoader Ad Cleaner + Post-302 Base URL Resolution
+// ---------------------------------------------------------------------------
+runTest('v4 pLoader (Test 19): Legacy tmp-file APIs deleted; in-memory pLoader resolves relative .ts & #EXT-X-KEY against post-302 responseURL, strips ads even for ad_clean sources, and getLastCleanStats returns shallow copy', function () {
+    var cleanerSrc = fs.readFileSync(path.join(APP_DIR, 'js', 'm3u8-cleaner.js'), 'utf8');
+    ['wgt-private-tmp', 'preparePlayableStream', 'disableLocalMode', 'writeTextToPrivateTmp', 'cleanupTempM3u8'].forEach(function (forbidden) {
+        assert.strictEqual(cleanerSrc.indexOf(forbidden), -1, 'm3u8-cleaner.js must NOT contain legacy symbol: ' + forbidden);
+    });
+    assert.strictEqual(typeof M3u8Cleaner.preparePlayableStream, 'undefined');
+    assert.strictEqual(typeof M3u8Cleaner.disableLocalMode, 'undefined');
+    assert.strictEqual(typeof M3u8Cleaner.createHlsPlaylistLoader, 'function');
+
+    var lines = [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        '#EXT-X-TARGETDURATION:6',
+        '#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000'
+    ];
+    for (var i = 0; i < 60; i++) {
+        lines.push('#EXTINF:4.0,');
+        lines.push('segA' + (1000 + i) + '.ts');
+    }
+    lines.push('#EXT-X-DISCONTINUITY');
+    lines.push('#EXT-X-KEY:METHOD=NONE');
+    lines.push('#EXTINF:5.0,', 'https://ad-cdn.example.com/20261226/adv1/ad01.ts');
+    lines.push('#EXTINF:5.0,', 'https://ad-cdn.example.com/20261226/adv1/ad02.ts');
+    lines.push('#EXTINF:5.0,', 'https://ad-cdn.example.com/20261226/adv1/ad03.ts');
+    lines.push('#EXTINF:2.5,', 'https://ad-cdn.example.com/20261226/adv1/ad04.ts');
+    lines.push('#EXT-X-DISCONTINUITY');
+    lines.push('#EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x00000000000000000000000000000000');
+    for (var j = 0; j < 60; j++) {
+        lines.push('#EXTINF:4.0,');
+        lines.push('segB' + (2000 + j) + '.ts');
+    }
+    lines.push('#EXT-X-ENDLIST');
+    var dirtyM3u8 = lines.join('\n');
+
+    var redirectedUrl = 'https://new-cdn.example.com/2026/ep1/index.m3u8';
+    var startUrl = 'https://old.example.com/start.m3u8';
+
+    function MockBaseLoader(config) {
+        this.config = config;
+        this.stats = {};
+        this.context = null;
+    }
+    MockBaseLoader.prototype.load = function (ctx, cfg, cbs) {
+        this.context = ctx;
+        cbs.onSuccess(
+            { url: '', data: dirtyM3u8 },
+            { loading: {} },
+            ctx,
+            { responseURL: redirectedUrl }
+        );
+    };
+    MockBaseLoader.prototype.abort = function () {};
+    MockBaseLoader.prototype.destroy = function () {};
+
+    M3u8Cleaner.resetCleanStats();
+    var removedEvents = [];
+    var LoaderClass = M3u8Cleaner.createHlsPlaylistLoader(MockBaseLoader, {
+        onAdsRemoved: function (info) { removedEvents.push(info); }
+    });
+    assert.ok(typeof LoaderClass === 'function', 'createHlsPlaylistLoader must return a constructor');
+
+    var loader1 = new LoaderClass({});
+    var cleanedOutput1 = '';
+    loader1.load({ url: startUrl }, {}, {
+        onSuccess: function (resp) { cleanedOutput1 = resp.data; }
+    });
+    assert.ok(cleanedOutput1.indexOf('URI="https://new-cdn.example.com/2026/ep1/key.key"') !== -1, 'Relative #EXT-X-KEY URI must resolve against post-302 responseURL');
+    assert.ok(cleanedOutput1.indexOf('https://new-cdn.example.com/2026/ep1/segA1000.ts') !== -1, 'First relative .ts must resolve against post-302 responseURL');
+    assert.ok(cleanedOutput1.indexOf('https://new-cdn.example.com/2026/ep1/segB2000.ts') !== -1, 'Post-ad relative .ts must resolve against post-302 responseURL');
+    assert.strictEqual(cleanedOutput1.indexOf('old.example.com'), -1, 'Must never use pre-302 startUrl as base');
+    assert.strictEqual(cleanedOutput1.indexOf('ad-cdn.example.com'), -1, 'Injected ad segments must be removed in memory');
+    assert.strictEqual(removedEvents.length, 1, 'onAdsRemoved must fire once on first load');
+    assert.strictEqual(removedEvents[0].removedBlocks, 1);
+    assert.strictEqual(removedEvents[0].removedSegments, 4);
+    assert.strictEqual(removedEvents[0].removedSec, 17.5);
+    assert.strictEqual(removedEvents[0].finalUrl, redirectedUrl);
+    assert.ok(removedEvents[0].scanMs < 15, 'In-memory scan must stay fast (<15ms), got ' + removedEvents[0].scanMs + 'ms');
+
+    // Even when context marks ad_clean: true, pLoader must still scan and strip ads
+    var loader2 = new LoaderClass({});
+    var cleanedOutput2 = '';
+    loader2.load({ url: startUrl, ad_clean: true }, {}, {
+        onSuccess: function (resp) { cleanedOutput2 = resp.data; }
+    });
+    assert.strictEqual(cleanedOutput2.indexOf('ad-cdn.example.com'), -1, 'ad_clean sources must still be scanned by pLoader');
+    assert.strictEqual(removedEvents.length, 2, 'onAdsRemoved must fire for second load even with ad_clean flag');
+
+    var statsCopy = M3u8Cleaner.getLastCleanStats();
+    assert.strictEqual(statsCopy.scans, 2);
+    assert.strictEqual(statsCopy.totalRemovedBlocks, 2);
+    assert.strictEqual(statsCopy.totalRemovedSegments, 8);
+    assert.strictEqual(statsCopy.totalRemovedSec, 35);
+    assert.strictEqual(statsCopy.lastFinalUrl, redirectedUrl);
+    // Shallow copy protection check
+    statsCopy.scans = 9999;
+    statsCopy.totalRemovedSec = 9999;
+    var statsVerify = M3u8Cleaner.getLastCleanStats();
+    assert.strictEqual(statsVerify.scans, 2, 'getLastCleanStats must return a shallow copy');
+    assert.strictEqual(statsVerify.totalRemovedSec, 35, 'Mutating returned stats must not affect internal state');
+});
+
+// ---------------------------------------------------------------------------
+// 20. v4 probeStreamLive (Range Header-Only) & racePreflightCandidates Abort
+// ---------------------------------------------------------------------------
+runTest('v4 Live Probe & Race (Test 20): probeStreamLive sends Range: bytes=0-1023 and aborts at readyState 2 (200/206); racePreflightCandidates races top 3, picks 0-ad winner and aborts losers; external signal aborts all', async function () {
+    var xhrRecords = [];
+    var responses = {};
+
+    function MockProbeXHR() {
+        this.readyState = 0;
+        this.status = 0;
+        this.responseText = '';
+        this.responseURL = '';
+        this.headers = {};
+        this.aborted = false;
+        this._url = '';
+        this._reachedState4 = false;
+        xhrRecords.push(this);
+    }
+    MockProbeXHR.prototype.open = function (method, url) {
+        this._url = url;
+        this.responseURL = url;
+    };
+    MockProbeXHR.prototype.setRequestHeader = function (k, v) {
+        this.headers[String(k).toLowerCase()] = String(v);
+    };
+    MockProbeXHR.prototype.abort = function () {
+        this.aborted = true;
+    };
+    MockProbeXHR.prototype.send = function () {
+        var self = this;
+        var spec = responses[self._url];
+        if (!spec || spec.hang) return;
+        setTimeout(function () {
+            if (self.aborted) return;
+            if (spec.type === 'm3u8') {
+                self.readyState = 4;
+                self.status = spec.status || 200;
+                self.responseURL = spec.responseURL || self._url;
+                self.responseText = spec.body;
+                self._reachedState4 = true;
+                if (self.onreadystatechange) self.onreadystatechange();
+            } else if (spec.type === 'ts') {
+                self.readyState = 2;
+                self.status = spec.status || 206;
+                if (self.onreadystatechange) self.onreadystatechange();
+                // Simulate server trying to send full body if caller forgot to abort at readyState 2
+                if (!self.aborted) {
+                    self.readyState = 4;
+                    self._reachedState4 = true;
+                    if (self.onreadystatechange) self.onreadystatechange();
+                }
+            }
+        }, spec.delayMs || 5);
+    };
+
+    var apiWin = { WHTVZhConv: ZhConv, WHTVM3u8Cleaner: M3u8Cleaner };
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'api.js'), 'utf8'), {
+        window: apiWin,
+        XMLHttpRequest: MockProbeXHR,
+        Promise: Promise,
+        JSON: JSON,
+        Math: Math,
+        Date: Date,
+        Number: Number,
+        String: String,
+        Array: Array,
+        Object: Object,
+        Error: Error,
+        encodeURIComponent: encodeURIComponent,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout
+    });
+    var Api = apiWin.WHTVApi;
+
+    // Part A: probeStreamLive with Range header-only & abort at readyState=2 for BOTH 206 and 200
+    var adM3u8 = [
+        '#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6',
+        '#EXTINF:5.0,', 'https://ad.example.com/ad/01.ts',
+        '#EXTINF:5.0,', 'https://ad.example.com/ad/02.ts',
+        '#EXT-X-DISCONTINUITY'
+    ];
+    for (var i = 0; i < 40; i++) {
+        adM3u8.push('#EXTINF:4.0,', 'https://clean.example.com/ep1/seg' + (1000 + i) + '.ts');
+    }
+    adM3u8.push('#EXT-X-ENDLIST');
+    responses['https://m.example.com/ad206.m3u8'] = { type: 'm3u8', body: adM3u8.join('\n'), delayMs: 2 };
+    responses['https://clean.example.com/ep1/seg1000.ts'] = { type: 'ts', status: 206, delayMs: 2 };
+
+    var probe206 = await Api.probeStreamLive('https://m.example.com/ad206.m3u8', 2000);
+    assert.strictEqual(probe206.ok, true);
+    assert.strictEqual(probe206.corsOk, true);
+    assert.strictEqual(probe206.tsStatus, 206);
+    assert.strictEqual(probe206.adSplices, 1, 'probeStreamLive must detect injected ad splice');
+    var tsReq206 = xhrRecords.filter(function (x) { return x._url === 'https://clean.example.com/ep1/seg1000.ts'; })[0];
+    assert.ok(tsReq206, 'Must probe the first clean .ts segment (not the ad segment)');
+    assert.strictEqual(tsReq206.headers['range'], 'bytes=0-1023', 'Must send Range: bytes=0-1023 header on .ts probe');
+    assert.strictEqual(tsReq206.aborted, true, 'Must abort .ts XHR immediately at readyState === 2 (206)');
+    assert.strictEqual(tsReq206._reachedState4, false, 'Must NEVER wait for readyState === 4 full .ts download');
+
+    var cleanM3u8 = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nhttps://ok200.example.com/s0.ts\n#EXT-X-ENDLIST\n';
+    responses['https://m.example.com/clean200.m3u8'] = { type: 'm3u8', body: cleanM3u8, delayMs: 2 };
+    responses['https://ok200.example.com/s0.ts'] = { type: 'ts', status: 200, delayMs: 2 };
+    var probe200 = await Api.probeStreamLive('https://m.example.com/clean200.m3u8', 2000);
+    assert.strictEqual(probe200.ok, true);
+    assert.strictEqual(probe200.tsStatus, 200);
+    var tsReq200 = xhrRecords.filter(function (x) { return x._url === 'https://ok200.example.com/s0.ts'; })[0];
+    assert.strictEqual(tsReq200.headers['range'], 'bytes=0-1023');
+    assert.strictEqual(tsReq200.aborted, true, 'Must abort .ts XHR immediately at readyState === 2 (200)');
+    assert.strictEqual(tsReq200._reachedState4, false);
+
+    // Part B: racePreflightCandidates launches max 3, winner aborts other 2 immediately
+    xhrRecords = [];
+    responses['https://race.example.com/fast.m3u8'] = { type: 'm3u8', body: '#EXTM3U\n#EXTINF:4.0,\nhttps://race.example.com/fast0.ts\n#EXT-X-ENDLIST', delayMs: 5 };
+    responses['https://race.example.com/fast0.ts'] = { type: 'ts', status: 206, delayMs: 5 };
+    responses['https://race.example.com/slow1.m3u8'] = { hang: true };
+    responses['https://race.example.com/slow2.m3u8'] = { hang: true };
+    responses['https://race.example.com/fourth.m3u8'] = { hang: true };
+
+    var raceRes = await Api.racePreflightCandidates([
+        { source_id: 'fast', episodes: [{ url: 'https://race.example.com/fast.m3u8' }] },
+        { source_id: 'slow1', episodes: [{ url: 'https://race.example.com/slow1.m3u8' }] },
+        { source_id: 'slow2', episodes: [{ url: 'https://race.example.com/slow2.m3u8' }] },
+        { source_id: 'fourth', episodes: [{ url: 'https://race.example.com/fourth.m3u8' }] }
+    ], 0, { maxParallel: 3, timeoutMs: 3000 });
+
+    assert.ok(raceRes.winner && raceRes.winner.candidate.source_id === 'fast', 'Fast 0-ad candidate must win race');
+    assert.strictEqual(xhrRecords.filter(function (x) { return x._url.indexOf('fourth.m3u8') !== -1; }).length, 0, 'Must only probe top 3 candidates');
+    var slow1Xhr = xhrRecords.filter(function (x) { return x._url.indexOf('slow1.m3u8') !== -1; })[0];
+    var slow2Xhr = xhrRecords.filter(function (x) { return x._url.indexOf('slow2.m3u8') !== -1; })[0];
+    assert.ok(slow1Xhr && slow1Xhr.aborted, 'Winning candidate must abort slow1 XHR immediately');
+    assert.ok(slow2Xhr && slow2Xhr.aborted, 'Winning candidate must abort slow2 XHR immediately');
+
+    // Part C: external signal.abort() cancels all in-flight XHRs immediately
+    xhrRecords = [];
+    responses['https://ext.example.com/a.m3u8'] = { hang: true };
+    responses['https://ext.example.com/b.m3u8'] = { hang: true };
+    responses['https://ext.example.com/c.m3u8'] = { hang: true };
+    var extCtrl = Api.createAbortController();
+    var extPromise = Api.racePreflightCandidates([
+        { source_id: 'a', episodes: [{ url: 'https://ext.example.com/a.m3u8' }] },
+        { source_id: 'b', episodes: [{ url: 'https://ext.example.com/b.m3u8' }] },
+        { source_id: 'c', episodes: [{ url: 'https://ext.example.com/c.m3u8' }] }
+    ], 0, { maxParallel: 3, timeoutMs: 5000, signal: extCtrl.signal });
+    extCtrl.abort();
+    var extRes = await extPromise;
+    assert.strictEqual(extRes.aborted, true);
+    assert.strictEqual(extRes.winner, null);
+    assert.strictEqual(xhrRecords.length, 3);
+    xhrRecords.forEach(function (x) {
+        assert.strictEqual(x.aborted, true, 'External abort must immediately cancel XHR: ' + x._url);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 21. v4 dist/sources.json Zero Half-Dead Sources & dist/home.json Zero Hard Ads
+// ---------------------------------------------------------------------------
+runTest('v4 Feed Hygiene (Test 21): dist/sources.json has zero half-dead/non-CORS/uku sources (>=5 clean, >=4 ad_clean, rejected_count present); dist/home.json has 0 doubanio, 7x>=10 items, all from ad_clean sources', function () {
+    var sourcesDoc = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'sources.json'), 'utf8'));
+    assert.strictEqual(typeof sourcesDoc.rejected_count, 'number', 'sources.json must include numeric rejected_count');
+    assert.ok(Array.isArray(sourcesDoc.sources) && sourcesDoc.sources.length >= 5, 'Expected >= 5 clean sources in dist/sources.json');
+
+    var adCleanSet = {};
+    sourcesDoc.sources.forEach(function (s) {
+        assert.notStrictEqual(s.id, 'uku', 'uku must be excluded from dist/sources.json');
+        assert.strictEqual(s.ts_ok, true, s.id + ' must have ts_ok === true');
+        assert.strictEqual(s.has_ads, false, s.id + ' must have has_ads === false');
+        assert.strictEqual(s.hard_ads, false, s.id + ' must have hard_ads === false');
+        assert.strictEqual(s.cors_ok, true, s.id + ' must have cors_ok === true');
+        if (s.ad_clean === true) adCleanSet[s.id] = true;
+    });
+    assert.ok(Object.keys(adCleanSet).length >= 4, 'Expected >= 4 ad_clean === true sources, got ' + Object.keys(adCleanSet).length);
+
+    var homeRaw = fs.readFileSync(path.join(DIST_DIR, 'home.json'), 'utf8');
+    assert.strictEqual(homeRaw.toLowerCase().indexOf('doubanio.com'), -1, 'home.json must have 0 doubanio.com URLs');
+    var homeDoc = JSON.parse(homeRaw);
+    assert.strictEqual(homeDoc.sections.length, 7, 'home.json must have exactly 7 sections');
+    homeDoc.sections.forEach(function (sec) {
+        assert.ok(Array.isArray(sec.items) && sec.items.length >= 10, 'Section ' + sec.id + ' must have >= 10 items');
+        sec.items.forEach(function (it) {
+            assert.strictEqual(adCleanSet[it.source_id], true, 'home.json item "' + it.title + '" source "' + it.source_id + '" must be ad_clean === true');
+        });
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 22. v4 SpeedGuard Ad/Preflight Learning + Player 4.5s Watchdog & allowAvPlayFallback
+// ---------------------------------------------------------------------------
+runTest('v4 SpeedGuard & Player Watchdog (Test 22): CACHE_VERSION=11, ad/preflight cooldown learning, pLoader mounted, MSE 4000ms/0 retry, AVPlay 4500ms watchdog, allowAvPlayFallback:false skips AVPlay, app.js wired', function () {
+    var cfgSrc = fs.readFileSync(path.join(APP_DIR, 'js', 'config.js'), 'utf8');
+    assert.ok(/var\s+CACHE_VERSION\s*=\s*11\s*;/.test(cfgSrc), 'config.js must set CACHE_VERSION = 11');
+
+    var cfgEnv = loadConfigInVm();
+    cfgEnv.Config.recordSourceAds('src_ad', 15);
+    cfgEnv.Config.recordSourceAds('src_ad', 20);
+    var sgMap = cfgEnv.Config.getSpeedGuardMap();
+    assert.strictEqual(sgMap.src_ad.adHits, 2, 'adHits must accumulate');
+    assert.strictEqual(sgMap.src_ad.adSecTotal, 35, 'adSecTotal must accumulate');
+
+    cfgEnv.Config.recordSourcePreflightFail('src_pf', 'cors');
+    sgMap = cfgEnv.Config.getSpeedGuardMap();
+    assert.strictEqual(sgMap.src_pf.corsBlocked, true, 'cors preflight fail must set corsBlocked');
+    assert.strictEqual(sgMap.src_pf.preflightFails, 1);
+    assert.strictEqual(cfgEnv.Config.getCooldownRemainMin('src_pf'), 0, 'Single non-dead fail must not trigger cooldown yet');
+
+    cfgEnv.Config.recordSourcePreflightFail('src_pf', 'timeout');
+    assert.ok(cfgEnv.Config.getCooldownRemainMin('src_pf') >= 29, '2 consecutive preflight fails must trigger 30-min cooldown');
+
+    cfgEnv.Config.recordSourcePreflightFail('src_dead', 'dead');
+    assert.ok(cfgEnv.Config.getCooldownRemainMin('src_dead') >= 29, 'dead preflight fail must immediately trigger 30-min cooldown');
+
+    cfgEnv.Config.recordSourceSuccess('src_pf', 320);
+    sgMap = cfgEnv.Config.getSpeedGuardMap();
+    assert.strictEqual(cfgEnv.Config.getCooldownRemainMin('src_pf'), 0, 'Success must clear cooldown');
+    assert.strictEqual(sgMap.src_pf.preflightFails, 0, 'Success must clear preflightFails');
+    assert.strictEqual(sgMap.src_pf.corsBlocked, false, 'Success must clear corsBlocked');
+
+    // Player MSE pLoader + 4000ms/0 retry + allowAvPlayFallback:false check
+    var capturedHlsConfig = null;
+    var hlsHandlers = {};
+    var avOpenCount = 0;
+    function FakeHls(cfg) {
+        capturedHlsConfig = cfg;
+        this.on = function (ev, fn) { hlsHandlers[ev] = fn; };
+        this.loadSource = function () {};
+        this.attachMedia = function () {};
+        this.stopLoad = function () {};
+        this.detachMedia = function () {};
+        this.destroy = function () {};
+    }
+    FakeHls.isSupported = function () { return true; };
+    FakeHls.DefaultConfig = { loader: function DummyLoader() {} };
+    FakeHls.Events = { MANIFEST_PARSED: 'mp', FRAG_LOADED: 'fl', ERROR: 'err' };
+    FakeHls.ErrorTypes = { NETWORK_ERROR: 'net', MEDIA_ERROR: 'med' };
+
+    var pWin = {
+        Hls: FakeHls,
+        WHTVM3u8Cleaner: M3u8Cleaner,
+        webapis: { avplay: { open: function () { avOpenCount++; }, close: function () {}, stop: function () {} } },
+        document: {
+            hidden: false,
+            getElementById: function () {
+                return { style: { display: 'none' }, addEventListener: function () {}, pause: function () {}, removeAttribute: function () {}, load: function () {} };
+            },
+            addEventListener: function () {}
+        },
+        addEventListener: function () {}
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'player.js'), 'utf8'), {
+        window: pWin, document: pWin.document, Date: Date, Math: Math, JSON: JSON,
+        parseInt: parseInt, isFinite: isFinite, String: String, Array: Array,
+        setTimeout: setTimeout, clearTimeout: clearTimeout
+    });
+
+    var gotErrMsg = '';
+    pWin.WHTVPlayer.play('https://cdn.example.com/fail.m3u8', 0, {
+        allowAvPlayFallback: false,
+        onError: function (msg) { gotErrMsg = msg; }
+    });
+    assert.ok(capturedHlsConfig && typeof capturedHlsConfig.pLoader === 'function', 'player.js must mount custom pLoader');
+    assert.strictEqual(capturedHlsConfig.manifestLoadingTimeOut, 4000);
+    assert.strictEqual(capturedHlsConfig.manifestLoadingMaxRetry, 0);
+    hlsHandlers.err('err', { fatal: true, type: 'net', details: 'manifestLoadError' });
+    assert.strictEqual(avOpenCount, 0, 'allowAvPlayFallback:false must NOT fall back to AVPlay on Hls ERROR');
+    assert.ok(gotErrMsg.indexOf('manifestLoadError') !== -1, 'allowAvPlayFallback:false must invoke onError directly');
+    pWin.WHTVPlayer.stop();
+
+    // Player AVPlay 4500ms watchdog check
+    var avNow = 200000, avNextId = 1, avTimers = {}, avErrMsg = '';
+    var avWin = {
+        webapis: {
+            avplay: {
+                open: function () {}, close: function () {}, stop: function () {},
+                setDisplayRect: function () {}, setDisplayMethod: function () {},
+                setStreamingProperty: function () {}, setBufferingParam: function () {},
+                setListener: function () {}, prepareAsync: function () {} // hang forever
+            }
+        },
+        document: {
+            hidden: false,
+            getElementById: function () { return { style: { display: 'none' }, addEventListener: function () {}, pause: function () {}, removeAttribute: function () {}, load: function () {} }; },
+            addEventListener: function () {}
+        },
+        addEventListener: function () {}
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'js', 'player.js'), 'utf8'), {
+        window: avWin, document: avWin.document, Date: { now: function () { return avNow; } },
+        Math: Math, JSON: JSON, parseInt: parseInt, isFinite: isFinite, String: String, Array: Array,
+        setTimeout: function (fn, ms) { var id = avNextId++; avTimers[id] = { fn: fn, due: avNow + (ms || 0) }; return id; },
+        clearTimeout: function (id) { delete avTimers[id]; }
+    });
+    function advAv(delta) {
+        var target = avNow + delta;
+        while (true) {
+            var eid = null, edue = Infinity;
+            Object.keys(avTimers).forEach(function (id) {
+                if (avTimers[id].due <= target && avTimers[id].due < edue) { edue = avTimers[id].due; eid = id; }
+            });
+            if (!eid) break;
+            avNow = edue;
+            var task = avTimers[eid];
+            delete avTimers[eid];
+            task.fn();
+        }
+        avNow = target;
+    }
+    avWin.WHTVPlayer.play('https://cdn.example.com/slow-av.m3u8', 0, { onError: function (m) { avErrMsg = m; } });
+    advAv(4499);
+    assert.strictEqual(avErrMsg, '', 'AVPlay watchdog must not fire before 4500ms');
+    advAv(1);
+    assert.ok(avErrMsg.indexOf('4.5') !== -1, 'AVPlay watchdog must fire at exactly 4500ms (got: ' + avErrMsg + ')');
+
+    // app.js wiring check
+    var appJs = fs.readFileSync(path.join(APP_DIR, 'js', 'app.js'), 'utf8');
+    assert.strictEqual(appJs.indexOf('preparePlayableStream'), -1, 'app.js must NOT call preparePlayableStream');
+    assert.strictEqual(appJs.indexOf('disableLocalMode'), -1, 'app.js must NOT call disableLocalMode');
+    assert.ok(appJs.indexOf('function filterHealthySources') !== -1, 'app.js must define filterHealthySources');
+    assert.ok(appJs.indexOf('function runDetailRacePreflight') !== -1, 'app.js must define runDetailRacePreflight');
+    assert.ok(appJs.indexOf('function cancelDetailRace') !== -1, 'app.js must define cancelDetailRace');
+});
+
 (async function executeAll() {
     for (var i = 0; i < testQueue.length; i++) {
         var t = testQueue[i];
